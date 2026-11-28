@@ -91,6 +91,32 @@ public class GodotBattleReportTests
         Assert.That(o.ModelsLost, Is.EqualTo(1));
     }
 
+    /// <summary>Bug hunt (GF: Firefight, 2026-11-28): an Orc Warrior's Carbine rolled 2 hits, Ferocious added 3 more, and the
+    /// line read "4 attacks - 2 hit - 2 saved - 3 wounds dealt". The extra hits are the save dice beyond the roll's hits.</summary>
+    [Test]
+    public void ExtraHitsAddedAfterTheRoll_CountAsHits()
+    {
+        var report = NewReport();
+        var a = new UnitID(Guid.NewGuid());
+        var t = new UnitID(Guid.NewGuid());
+        report.OnBeat(new AttackBeat(false, new[] { new Position(0, 0) }, new[] { new Position(10, 0) }, 1, 0, attackerUnit: a, targetUnit: t, weaponName: "Carbine"));
+        // Four attack dice needing 5+: two 5s hit.
+        report.OnBeat(new DiceRolledBeat(new float[] { 1, 1, 0, 0, 2, 0 }, 1, 5, ERandomnessType.Probabilistic, "Hit", category: ERollBeatCategory.Offense));
+        // Five Defense dice (2 hits + 3 from Ferocious) needing 5+: two saved.
+        report.OnBeat(new DiceRolledBeat(new float[] { 1, 1, 1, 0, 2, 0 }, 1, 5, ERandomnessType.Probabilistic, "Defense", category: ERollBeatCategory.Defense));
+
+        BattleReport.Outcome o = report.Snapshot().Select(l => l.Attack).OfType<BattleReport.Outcome>().Single();
+        Assert.That(o.Hits, Is.EqualTo(5f), "2 rolled + 3 added");
+        Assert.That(o.Attacks, Is.EqualTo(4f));
+
+        // A plain attack: as many save dice as hits - nothing added.
+        report = NewReport();
+        report.OnBeat(new AttackBeat(false, new[] { new Position(0, 0) }, new[] { new Position(10, 0) }, 1, 0, attackerUnit: a, targetUnit: t, weaponName: "Carbine"));
+        report.OnBeat(new DiceRolledBeat(new float[] { 1, 1, 0, 0, 2, 0 }, 1, 5, ERandomnessType.Probabilistic, "Hit", category: ERollBeatCategory.Offense));
+        report.OnBeat(new DiceRolledBeat(new float[] { 1, 0, 0, 0, 1, 0 }, 1, 5, ERandomnessType.Probabilistic, "Defense", category: ERollBeatCategory.Defense));
+        Assert.That(report.Snapshot().Select(l => l.Attack).OfType<BattleReport.Outcome>().Single().Hits, Is.EqualTo(2f));
+    }
+
     [Test]
     public void TheVersionMoves_WhenALineIsAdded()
     {

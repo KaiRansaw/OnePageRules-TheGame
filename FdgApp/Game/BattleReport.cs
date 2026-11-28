@@ -326,6 +326,7 @@ public sealed class BattleReport : IPresentationSink
                 if (open != null && open.Last == 'a')
                 {
                     open.Hits += d.Successes; open.Attacks += d.Total; open.HasHits = true; open.Last = 'h';
+                    open.RollHits = d.Successes; open.SaveDice = 0f;
                     open.Rolls.Add(RollOf(d, Side(open.AttackerName, open.AttackerUnit), open.Attacker));
                     Version++;
                     break;
@@ -334,7 +335,7 @@ public sealed class BattleReport : IPresentationSink
                 var e = new Entry
                 {
                     Kind = Kind.Attack, Key = key, Heading = string.IsNullOrEmpty(d.Context) ? d.Label : $"{d.Context} - {d.Label}",
-                    Hits = d.Successes, Attacks = d.Total, HasHits = true, Last = 'h', Colour = Plain,
+                    Hits = d.Successes, Attacks = d.Total, HasHits = true, Last = 'h', Colour = Plain, RollHits = d.Successes,
                 };
                 e.Rolls.Add(RollOf(d, "Attacker", null));
                 Add(e);
@@ -347,7 +348,15 @@ public sealed class BattleReport : IPresentationSink
                 // Two save thresholds in one attack send two save rolls; only a roll after the saves that is
                 // not itself a save is an "ignore the wound" roll (Regeneration) - see DiceTray.
                 bool isSave = open.Last == 'h' || (open.Last == 's' && (d.Context ?? "").EndsWith(" saves", StringComparison.Ordinal));
-                if (isSave) { open.Saves += d.Successes; open.SaveTotal += d.Total; open.HasSaves = true; open.Last = 's'; }
+                if (isSave)
+                {
+                    open.Saves += d.Successes; open.SaveTotal += d.Total; open.HasSaves = true; open.Last = 's';
+                    // Every hit gets a Defense die, so more save dice than the hit roll's successes means rules added
+                    // hits after the roll (Ferocious, Blast, Surge, High Command...): count them as hits too, or the line
+                    // reads "2 hit - 2 saved - 2 wounds dealt" (bug hunt 2026-11-28).
+                    open.SaveDice += d.Total;
+                    if (open.SaveDice > open.RollHits + 0.001f) { open.Hits += open.SaveDice - open.RollHits; open.RollHits = open.SaveDice; }
+                }
                 else { open.Ignored += d.Successes; open.Last = 'i'; }
                 open.Rolls.Add(RollOf(d, Side(open.TargetName, open.TargetUnit), open.Target));
                 Version++;
@@ -609,6 +618,8 @@ public sealed class BattleReport : IPresentationSink
         public string AttackerName = "", TargetName = "", Heading = "";
         public readonly List<string> Weapons = new();
         public float Hits, Attacks, Saves, SaveTotal, Ignored;
+        /// <summary>The latest hit roll's successes, and the Defense dice rolled against them so far.</summary>
+        public float RollHits, SaveDice;
         public int Lost;
         /// <summary>The wounds that actually landed on the target's models (from the wounded / died beats).</summary>
         public float Dealt;
