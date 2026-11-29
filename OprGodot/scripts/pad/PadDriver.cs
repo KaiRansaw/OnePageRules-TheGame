@@ -493,7 +493,9 @@ public partial class PadDriver : Node
                 cam.PadCamera(look * Pad.Prefs.CameraSpeed, move.LimitLength(1f), delta);
                 Wheel(_scrollHeld, delta);
             }
-            else Wheel(_scrollHeld + right.Y, delta);
+            // Over a zoomable view (the campaign hex map - meta "pad_zoom"), the triggers zoom like the battle's:
+            // LT out, RT in (Kai, 2026-11-28: "the triggers are reversed"). Over a list they still scroll up / down.
+            else Wheel((OverZoomSurface() ? -_scrollHeld : _scrollHeld) + right.Y, delta);
         }
         else
         {
@@ -723,6 +725,14 @@ public partial class PadDriver : Node
             GInput.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = true, Factor = 1, Position = w, GlobalPosition = w, ButtonMask = _mask, Device = Synth });
             GInput.ParseInputEvent(new InputEventMouseButton { ButtonIndex = b, Pressed = false, Factor = 1, Position = w, GlobalPosition = w, ButtonMask = _mask, Device = Synth });
         }
+    }
+
+    /// <summary>The pointer is over a view that zooms with the wheel (meta "pad_zoom" on it or a parent).</summary>
+    private bool OverZoomSurface()
+    {
+        for (Node? n = GetViewport().GuiGetHoveredControl(); n != null; n = n.GetParent())
+            if (n is Control c && c.HasMeta("pad_zoom")) return true;
+        return false;
     }
 
     private static void SendKey(Key key, bool pressed)

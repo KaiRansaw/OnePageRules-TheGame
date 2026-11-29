@@ -75,6 +75,7 @@ public partial class MapCampaignScreen : Control, Hud.ILooked
         _status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         root.AddChild(_status);
         _map = new MapView { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, Name = "Map" };
+        _map.SetMeta("pad_zoom", true);   // controller triggers zoom it (LT out, RT in), not scroll
         _map.Clicked += id => { _selected = id; Rebuild(); };
         VisibilityChanged += () => { if (Visible) Refresh(); };
         Refresh();
@@ -153,8 +154,10 @@ public partial class MapCampaignScreen : Control, Hud.ILooked
         // The map view is kept between rebuilds (it holds nothing but what it's told to draw): lift it out of its old panel
         // before that panel is freed, or it goes with it.
         _map.GetParent()?.RemoveChild(_map);
-        foreach (Node n in _top.GetChildren()) n.QueueFree();
-        foreach (Node n in _body.GetChildren()) n.QueueFree();
+        // Taken out at once, not just queued: for one frame the old side panels sat beside the new ones, the map was
+        // squeezed narrow and sprang back - the zoom-in / zoom-out flicker Kai saw on every region click (2026-11-28).
+        foreach (Node n in _top.GetChildren()) { _top.RemoveChild(n); n.QueueFree(); }
+        foreach (Node n in _body.GetChildren()) { _body.RemoveChild(n); n.QueueFree(); }
 
         _top.AddChild(Ui.Button("< Campaign armies", App.I.Back, "Back to the campaign list.", "BackButton").Also(x => x.Name = "Back"));
         if (_s == null) return;
@@ -528,6 +531,22 @@ public partial class MapView : Control
 
     private float HexR => FitHex * _zoom;
 
+    private float _lastFit;
+
+    /// <summary>When the side panels change width (a different region picked shows a different card), the map view
+    /// changes size and the fit-to-view hex size with it - the map used to jump in or out. Now the zoom is adjusted so
+    /// the hexes keep their size on screen while zoomed in; zoomed right out, the whole map still fits.</summary>
+    private void KeepScale()
+    {
+        float fit = FitHex;
+        if (_lastFit > 0 && _zoom > 1.001f && Mathf.Abs(fit - _lastFit) > 0.01f)
+        {
+            _zoom = Mathf.Clamp(_zoom * _lastFit / fit, 1f, 8f);
+            if (_zoom <= 1.001f) _pan = Vector2.Zero;
+        }
+        _lastFit = fit;
+    }
+
     /// <summary>Top-left of the hex grid on screen: centred at zoom 1, then moved by the pan.</summary>
     private Vector2 Origin
     {
@@ -601,7 +620,8 @@ public partial class MapView : Control
     private void DrawHexMap()
     {
         CampaignMap map = _map!;
-        if (_boundSeed != map.Seed) { _boundSeed = map.Seed; _zoom = 1; _pan = Vector2.Zero; }
+        if (_boundSeed != map.Seed) { _boundSeed = map.Seed; _zoom = 1; _pan = Vector2.Zero; _lastFit = 0; }
+        KeepScale();
         bool realm = map.Style == EMapStyle.Realm;
         Color sea = realm ? new Color("1b3550") : new Color("060910");
         DrawRect(new Rect2(Vector2.Zero, Size), sea);
