@@ -145,6 +145,7 @@ public partial class PadDriver : Node
         Pad.InstallMenuActions();
         var layer = new CanvasLayer { Layer = 120 };
         AddChild(layer);
+        AddChild(new InputPrompts { Name = "InputPrompts" });
         _wheel = new ActionWheel();
         layer.AddChild(_wheel);
         _overlay = new PadOverlay();
@@ -558,6 +559,10 @@ public partial class PadDriver : Node
             }
         }
 
+        // LT held in a battle: the left stick slides the camera like the d-pad (Kai, 2026-11-29), and the pointer holds still.
+        Vector2 stickPan = Vector2.Zero;
+        if (_zoomHeld && InBattle && top is IPadCamera) { stickPan = left; left = Vector2.Zero; }
+
         if (PointerMode)
         {
             MovePointer(left, delta);
@@ -572,6 +577,7 @@ public partial class PadDriver : Node
                 if (_wheel.IsOpen) look = Vector2.Zero;
                 Vector2 move = EdgePan();
                 foreach (Vector2 d in _camHeld) move += d;
+                move += stickPan;
                 cam.PadCamera(look * Pad.Prefs.CameraSpeed, move.LimitLength(1f), delta);
                 Wheel(_scrollHeld, delta);
             }

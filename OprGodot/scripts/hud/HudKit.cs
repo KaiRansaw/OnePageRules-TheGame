@@ -153,6 +153,8 @@ public static class HudKit
         if (wide > size) b.CustomMinimumSize = new Vector2(wide, size + 6);
 
         var key = Text(hotkey, 13, grey ? Dim with { A = 0.4f } : Dim, Bold);
+        // Shows the controller's button for the same thing while the pad is in use (Kai, 2026-11-29).
+        Pads.InputPrompts.MarkHotkey(key, hotkey);
         key.Position = new Vector2(9, 4);
         key.MouseFilter = Control.MouseFilterEnum.Ignore;
         b.AddChild(key);

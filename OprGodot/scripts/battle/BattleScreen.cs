@@ -680,7 +680,7 @@ public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked,
     public void PadZoom(float rate, double dt)
     {
         if (!IsVisibleInTree() || Mathf.Abs(rate) < 0.01f) return;
-        _distance = Mathf.Clamp(_distance * Mathf.Pow(1.1f, rate * (float)dt * 7f), 8f * Horizon.DistanceScale, 220f * Horizon.DistanceScale);
+        _distance = Mathf.Clamp(_distance * Mathf.Pow(1.1f, rate * (float)dt * 10f), 8f * Horizon.DistanceScale, 220f * Horizon.DistanceScale);
         ApplyCamera();
     }
 
@@ -1440,6 +1440,8 @@ public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked,
         (prompt, hint) = SplitPrompt(prompt, hint);
         _prompt.Text = prompt.ToUpperInvariant();
         _prompt.TooltipText = _prompt.Text;
+        // Keyboard words, or the controller's while the pad is in use (Kai, 2026-11-29: "nowhere does it say press X to confirm").
+        hint = Pads.InputPrompts.Say(hint);
         _promptHint.Text = hint;
         _promptHint.TooltipText = hint;
         _promptHint.Visible = hint.Length > 0;

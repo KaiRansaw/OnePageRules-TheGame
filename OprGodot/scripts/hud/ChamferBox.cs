@@ -213,3 +213,18 @@ public partial class ChamferBox : StyleBox
             RenderingServer.CanvasItemAddRect(ci, new Rect2(rect.Position.X + 16, rect.Position.Y - AccentThickness / 2f, Mathf.Min(AccentLength, rect.Size.X - 32), AccentThickness), Accent);
     }
 }
+
+/// <summary>A dialog's frame (Window "embedded_border"): the game's framed panel drawn round the window AND its title bar
+/// (Godot hands the border the content rect; the title sits above it). Kai, 2026-11-29: no more plain grey windows.</summary>
+[GlobalClass]
+public partial class WindowFrameBox : ChamferBox
+{
+    [Export] public float TitleHeight { get; set; } = 34f;
+    [Export] public float Margin { get; set; } = 8f;
+
+    private Rect2 Grown(Rect2 rect) =>
+        new(rect.Position - new Vector2(Margin, TitleHeight), rect.Size + new Vector2(Margin * 2, TitleHeight + Margin));
+
+    public override Rect2 _GetDrawRect(Rect2 rect) => Grown(rect);
+    public override void _Draw(Rid canvasItem, Rect2 rect) => base._Draw(canvasItem, Grown(rect));
+}

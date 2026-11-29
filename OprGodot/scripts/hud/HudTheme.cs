@@ -137,6 +137,18 @@ public static class HudTheme
         t.SetFont("font", "TooltipLabel", HudKit.Medium);
         t.SetFontSize("font_size", "TooltipLabel", 17);
 
+        // ---- Dialogs ("End this activation?", "Hold?", Save / Discard / Stay): Kai, 2026-11-29 - the plain grey Godot
+        // window didn't belong. The game's framed panel, its title font, and a clear X.
+        var frame = new WindowFrameBox { Fill = Palette.Ink with { A = 0.98f }, Border = HudKit.Lime with { A = 0.7f }, BorderWidth = 2, Cut = 12, Solid = true };
+        t.SetStylebox("embedded_border", "Window", frame);
+        t.SetStylebox("embedded_unfocused_border", "Window", new WindowFrameBox { Fill = Palette.Ink with { A = 0.98f }, Border = HudKit.Edge, BorderWidth = 2, Cut = 12, Solid = true });
+        t.SetColor("title_color", "Window", HudKit.Lime);
+        t.SetFont("title_font", "Window", HudKit.Bold);
+        t.SetFontSize("title_font_size", "Window", 19);
+        t.SetConstant("title_height", "Window", 34);
+        t.SetStylebox("panel", "AcceptDialog", HudKit.ModalBox(0).With(x => { x.Corners = ChamferBox.ECorners.None; x.BorderWidth = 0; x.ContentMarginLeft = 14; x.ContentMarginRight = 14; x.ContentMarginTop = 10; x.ContentMarginBottom = 10; }));
+        t.SetConstant("buttons_separation", "AcceptDialog", 24);
+
         // ---- Scroll bars: thin
         var bar = new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.25f), ContentMarginLeft = 3, ContentMarginRight = 3 };
         var grab = new StyleBoxFlat { BgColor = HudKit.Edge, ContentMarginLeft = 3, ContentMarginRight = 3 };

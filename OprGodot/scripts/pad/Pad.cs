@@ -98,7 +98,7 @@ public static class Pad
         // Kai, 2026-11-28 (decision 7): RT is the action wheel; zoom moved to LT + right stick (lane 7's pick, in
         // questions-for-kai).
         new("bat.wheel",   PadButton.RT,     PadContext.Battle, "Hold: the picked unit's action wheel - point the left stick at an action, let go of RT to pick it (let go with the stick in the middle = cancel)", PadDo.ActionWheel),
-        new("bat.zoom",    PadButton.LT,     PadContext.Battle, "Hold + right stick up / down: zoom in / out", PadDo.ZoomHold),
+        new("bat.zoom",    PadButton.LT,     PadContext.Battle, "Hold + right stick up / down: zoom in / out. Hold + left stick: move the camera (like the d-pad)", PadDo.ZoomHold),
         // Kai, 2026-11-24: the d-pad moves the camera over the table (the right stick still turns and tilts it).
         new("bat.camu",    PadButton.DUp,    PadContext.Battle, "Move the camera forward", PadDo.CameraMove),
         new("bat.camd",    PadButton.DDown,  PadContext.Battle, "Move the camera back", PadDo.CameraMove),

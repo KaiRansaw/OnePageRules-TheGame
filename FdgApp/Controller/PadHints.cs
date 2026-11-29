@@ -72,14 +72,14 @@ public static class PadHints
                 h.Add((c.Pointer ? "ptr.menus" : "menu.pointer", c.Pointer ? "Highlight" : "Pointer"));
                 break;
             case PadMoment.BattleWait:
-                h.Add(("bat.zoom", "Hold + right stick: zoom"));
+                h.Add(("bat.zoom", "Hold: zoom + move camera"));
                 h.Add(("bat.report", "Report"));
                 h.Add(("ptr.esc", "Menu"));
                 break;
             case PadMoment.Activate:
                 h.Add((click, "Pick a unit"));
                 h.Add(("bat.next", "Next ready unit"));
-                h.Add(("bat.zoom", "Hold: zoom"));
+                h.Add(("bat.zoom", "Hold: zoom + pan"));
                 h.Add(("ptr.esc", "Menu"));
                 break;
             case PadMoment.ActivatePicked:
@@ -93,7 +93,7 @@ public static class PadHints
                 h.Add((click, "Place / turn point"));
                 if (c.CanConfirm) h.Add(("bat.confirm", "Confirm move"));
                 if (c.CanBack) h.Add((back, "Step back"));
-                h.Add(("bat.zoom", "Hold: zoom"));
+                h.Add(("bat.zoom", "Hold: zoom + pan"));
                 if (!c.CanConfirm || !c.CanBack) h.Add(("ptr.esc", "Menu"));
                 break;
             case PadMoment.Shoot:
@@ -101,13 +101,13 @@ public static class PadHints
                 h.Add((click, "Pick target"));
                 if (c.CanConfirm) h.Add(("bat.confirm", "Fire"));
                 if (c.CanBack) h.Add((back, "Back"));
-                if (!c.CanConfirm || !c.CanBack) h.Add(("bat.zoom", "Hold: zoom"));
+                if (!c.CanConfirm || !c.CanBack) h.Add(("bat.zoom", "Hold: zoom + pan"));
                 break;
             case PadMoment.Deploy:
                 h.Add(("bat.autoplace", "Auto-place"));
                 h.Add((click, "Place here"));
                 h.Add(("bat.next", "Other unit"));
-                h.Add(("bat.zoom", "Hold: zoom"));
+                h.Add(("bat.zoom", "Hold: zoom + pan"));
                 break;
             case PadMoment.DeployPlaced:
                 h.Add(("bat.confirm", "Confirm"));
@@ -119,7 +119,7 @@ public static class PadHints
                 if (c.CanConfirm) h.Add(("bat.confirm", "Confirm"));
                 if (c.CanBack) h.Add((back, "Back"));
                 h.Add(("ptr.esc", "Menu"));
-                if (!c.CanConfirm || !c.CanBack) h.Add(("bat.zoom", "Hold: zoom"));
+                if (!c.CanConfirm || !c.CanBack) h.Add(("bat.zoom", "Hold: zoom + pan"));
                 break;
         }
         return h.Take(Most).ToList();

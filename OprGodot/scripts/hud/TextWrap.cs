@@ -22,7 +22,8 @@ public static class TextWrap
         {
             Font font = l.GetThemeFont("font");
             int size = l.GetThemeFontSize("font_size");
-            l.Text = Wrap(l.Text, font, size, TooltipWidth);
+            // Keyboard words swapped for the controller's while the pad is in use (Kai, 2026-11-29).
+            l.Text = Wrap(Pads.InputPrompts.Say(l.Text), font, size, TooltipWidth);
         }
         else if (n is AcceptDialog d && !string.IsNullOrEmpty(d.DialogText))
         {
