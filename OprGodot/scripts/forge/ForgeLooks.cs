@@ -93,7 +93,7 @@ public partial class LooksPanel : VBoxContainer
         AddChild(middle);
         var squadCol = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         squadCol.AddThemeConstantOverride("separation", 10);
-        squadCol.AddChild(ForgeWidgets.Wrapped("The whole squad, standing in 3D. Click a model to pick it, Shift or Ctrl-click to add or take one away, drag a box to pick several, double-click a model to pick every model with the same look. Right-drag turns the table, the mouse wheel zooms.", 14, HudKit.Dim));
+        squadCol.AddChild(ForgeWidgets.Wrapped("The whole squad, standing in 3D. Click a model to pick it, Shift or Ctrl-click to add or take one away, drag a box to pick several, double-click a model to pick every model with the same look. Right-drag turns the table and tilts it up or down (from the ground to straight above), the mouse wheel zooms.", 14, HudKit.Dim));
         _squad = new SquadView(this) { Name = "Squad", SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill };
         squadCol.AddChild(_squad);
         var buttons = new HBoxContainer();
@@ -546,8 +546,8 @@ public partial class CardRing : Control
 
 /// <summary>
 /// The squad standing on a patch of table in its own 3D world (the Looks screen's main view): every model on its game
-/// base in <see cref="SquadFormation"/>, "Model N" under it, picked models outlined in lime with a lime base ring and
-/// label. Left-click picks, a left-drag draws a box, a double-click picks the same look, right-drag turns, the wheel zooms.
+/// base in <see cref="SquadFormation"/>, "Model N" under it, picked models shown by a lime base and a bright ring round it, and a lime
+/// label. Left-click picks, a left-drag draws a box, a double-click picks the same look, right-drag turns (left / right) and tilts (up / down), the wheel zooms.
 /// </summary>
 public partial class SquadView : SubViewportContainer
 {
@@ -595,7 +595,7 @@ public partial class SquadView : SubViewportContainer
         _overlay = new BoxOverlay { MouseFilter = MouseFilterEnum.Ignore };
         _overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_overlay);
-        Resized += Aim;
+        Resized += OnResized;
     }
 
     // ---------------------------------------------------------------- models
@@ -675,6 +675,7 @@ public partial class SquadView : SubViewportContainer
             _spots.Add(new Spot { Root = root, Holder = holder, Label = label });
         }
         _fit = 0;
+        _zoom = 1;   // a new squad is framed fresh; turn and tilt stay as the player left them
         Aim();
     }
 
@@ -702,33 +703,6 @@ public partial class SquadView : SubViewportContainer
         }
     }
 
-    private static Shader? _outline;
-
-    /// <summary>A lime shell drawn round a picked model: its own surfaces pushed out a little, back faces only.</summary>
-    private static ShaderMaterial Outline()
-    {
-        _outline ??= new Shader
-        {
-            Code = """
-                shader_type spatial;
-                render_mode unshaded, cull_front, depth_draw_opaque;
-                uniform vec4 colour : source_color = vec4(0.72, 0.94, 0.29, 1.0);
-                uniform float width = 0.035;
-                void vertex() {
-                    vec3 n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-                    vec4 w = MODEL_MATRIX * vec4(VERTEX, 1.0);
-                    w.xyz += n * width;
-                    POSITION = PROJECTION_MATRIX * VIEW_MATRIX * w;
-                }
-                void fragment() { ALBEDO = colour.rgb; }
-                """,
-        };
-        var m = new ShaderMaterial { Shader = _outline };
-        m.SetShaderParameter("colour", HudKit.Lime);
-        return m;
-    }
-
-    private static ShaderMaterial? _outlineMat;
 
     private void Light(Spot sp)
     {
@@ -736,20 +710,43 @@ public partial class SquadView : SubViewportContainer
         sp.Base = new Node3D();
         sp.Root.AddChild(sp.Base);
         TableLook.AddBase(sp.Base, _baseInches / 2, sp.Picked ? HudKit.Lime : new Color(0.32f, 0.38f, 0.42f));
-        _outlineMat ??= Outline();
-        foreach (MeshInstance3D mi in AssetLoader.All<MeshInstance3D>(sp.Holder)) mi.MaterialOverlay = sp.Picked ? _outlineMat : null;
+        // Kai, 2026-11-28: only the BASE shows a pick (lime base + a bright ring on the ground round it) - the model itself
+        // stays its own colours so it can be seen. (The lime shell round the whole model is gone.)
+        if (sp.Picked)
+        {
+            float r = _baseInches / 2;
+            TableLook.Mesh(sp.Base, TableLook.SharedMesh($"pickring:{r}", () => new TorusMesh { InnerRadius = r + 0.04f, OuterRadius = r + 0.2f, Rings = 48, RingSegments = 6 }),
+                TableLook.SharedMat(HudKit.Lime, 0.5f, HudKit.Lime, 1.4f, unshaded: true), new Vector3(0, 0.03f, 0));
+        }
         sp.Label.Modulate = sp.Picked ? HudKit.Lime : HudKit.Dim;
     }
 
     // ---------------------------------------------------------------- camera
 
-    private const float Pitch = 52f;
+    /// <summary>How high the camera looks down, in degrees (5 = from the ground, 88 = straight above). Kai, 2026-11-28:
+    /// it was fixed at 52 - "you can barely see any angles of the models". Right-drag up / down changes it.</summary>
+    private float _pitch = 30f;
+    private const float MinPitch = 4f, MaxPitch = 88f;
 
     /// <summary>Frames the squad: the camera pulled in or back until every model fits the view with a small margin
     /// (measured by projecting each model's box, as the portrait studio does).</summary>
+    /// <summary>Kai, 2026-11-28: "when you click a model, the camera angle shouldn't reset". A click changes the label
+    /// text under the view, the view is resized by a pixel or two, and Resized re-framed the squad with the zoom set back
+    /// to 1. Now a re-frame keeps the player's zoom, turn and tilt; only a new squad (<see cref="Lay"/>) starts fresh,
+    /// and a resize of a couple of pixels doesn't re-frame at all.</summary>
+    private Vector2 _aimedSize;
+
+    private void OnResized()
+    {
+        if (Mathf.Abs(Size.X - _aimedSize.X) < 8 && Mathf.Abs(Size.Y - _aimedSize.Y) < 8) return;
+        Aim();
+    }
+
     private void Aim()
     {
         if (_cam == null || _spots.Count == 0 || Size.X < 10 || Size.Y < 10) return;
+        _aimedSize = Size;
+        float keepZoom = _zoom;
         float tall = Mathf.Max(1.2f, _spots.Max(s => s.Box.End.Y));
         _focusY = tall * 0.3f;
         _fit = 30;
@@ -770,12 +767,13 @@ public partial class SquadView : SubViewportContainer
             if (extent <= 0) break;
             _fit *= Mathf.Lerp(1f, extent * 1.12f, 0.9f);
         }
+        _zoom = keepZoom;
         Place();
     }
 
     private void Place()
     {
-        float pitch = Mathf.DegToRad(Pitch);
+        float pitch = Mathf.DegToRad(_pitch);
         float dist = _fit * _zoom;
         Vector3 focus = new(0, _focusY, 0);
         _cam.Position = focus + new Vector3(0, Mathf.Sin(pitch), Mathf.Cos(pitch)) * dist;
@@ -789,10 +787,13 @@ public partial class SquadView : SubViewportContainer
     {
         switch (e)
         {
-            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }: _zoom = Mathf.Max(0.35f, _zoom * 0.9f); Place(); break;
-            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }: _zoom = Mathf.Min(3f, _zoom * 1.1f); Place(); break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true }: _zoom = Mathf.Max(0.2f, _zoom * 0.9f); Place(); break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.WheelDown, Pressed: true }: _zoom = Mathf.Min(4f, _zoom * 1.1f); Place(); break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Right or MouseButton.Middle } t: _turning = t.Pressed; break;
-            case InputEventMouseMotion mm when _turning: _yaw += mm.Relative.X * 0.01f; Place(); break;
+            case InputEventMouseMotion mm when _turning:
+                _yaw += mm.Relative.X * 0.01f;
+                _pitch = Mathf.Clamp(_pitch + mm.Relative.Y * 0.35f, MinPitch, MaxPitch);
+                Place(); break;
             case InputEventMouseButton { ButtonIndex: MouseButton.Left, Pressed: true } down:
                 if (down.DoubleClick) { _skipRelease = true; _pressing = false; ClickAt(down.Position, add: false, doubleClick: true); break; }
                 _pressing = true; _boxing = false; _pressAt = down.Position;
