@@ -1506,7 +1506,34 @@ public sealed class PlaceDecision : Decision<CancellableResult<List<PlacedObject
 
     public override IReadOnlyList<ActionSlot>? Actions => AimedPlacement.IsReposition(_r)
         ? new[] { new ActionSlot("StayPut", "shield", "Stay put", "1", true, "Leave every model where it is.", () => Complete(new Selected<List<PlacedObjectEntry<ModelData>>>(AimedPlacement.StayPut(_r)))) }
-        : null;
+        // Kai, 2026-11-28 (decision 9): Auto-place - for the mouse too, not only the controller.
+        : new[] { new ActionSlot("AutoPlace", "position-marker", "Auto-place", "1", CanAutoPlace,
+            CanAutoPlace ? "Put the unit down in a sensible legal spot in your zone. Drag models to adjust, then confirm." : "The unit is already down - right-click picks it up again.",
+            () => { if (_s != null) AutoPlace(_s); }) };
+
+    /// <summary>Auto-place can drop the unit now: a fresh deployment with nothing put down yet.</summary>
+    public bool CanAutoPlace => !Reposition && _pending == null && _s != null;
+
+    /// <summary>
+    /// Auto-place (Kai, 2026-11-28, decision 9): the bot's placement sweep picks a sensible legal spot in the zone and
+    /// the unit is put down there, ready to nudge (drag models, turn it) and confirm - nothing is sent until X / Space.
+    /// </summary>
+    public bool AutoPlace(BattleScreen s)
+    {
+        if (Reposition || _pending != null) return false;
+        var res = new FDG.Ai.Resolvers.AiPlaceObjectsResolver<ModelData>(s.Session.Table).Resolve(_r).GetAwaiter().GetResult();
+        if (res is not Selected<List<PlacedObjectEntry<ModelData>>> { Value.Count: > 0 } sel)
+        {
+            s.Toast("No legal spot found for this unit - place it by hand.");
+            return false;
+        }
+        _pending = sel.Value;
+        _faults.Clear();
+        _picked.Clear();
+        Draw(s, _pending, placed: true, null);
+        s.Toast($"{UnitName} placed - drag models to adjust, then confirm.");
+        return true;
+    }
 
     public override string? ConfirmText => _pending != null ? (Reposition ? $"Move {UnitName} here?" : $"Deploy {UnitName} here?") : null;
     public override void Confirm()

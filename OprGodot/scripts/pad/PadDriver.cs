@@ -9,6 +9,26 @@ public interface IPadCamera
     /// <summary><paramref name="look"/> turns (x) and tilts (y) the camera, <paramref name="pan"/> slides it
     /// (y up = forward, like W), both -1..1, for <paramref name="dt"/> seconds.</summary>
     void PadCamera(Vector2 look, Vector2 pan, double dt);
+    /// <summary>LT held + right stick up / down: zoom (-1..1, negative = in).</summary>
+    void PadZoom(float rate, double dt) { }
+}
+
+/// <summary>One action on the controller's action wheel (Kai, 2026-11-28, decision 7).</summary>
+/// <param name="Why">The hover text: what it does, or why it can't be picked.</param>
+public sealed record PadWheelItem(string Label, string Icon, bool Enabled, string? Why, bool Dim, Action Choose);
+
+/// <summary>A screen that can put the unit being deployed down on its own (the battle, decision 9).</summary>
+public interface IPadAutoPlace
+{
+    bool PadCanAutoPlace { get; }
+    void PadAutoPlace();
+}
+
+/// <summary>A screen with an action wheel on RT (the battle).</summary>
+public interface IPadWheel
+{
+    /// <summary>The actions to show now and where to centre the wheel (the picked unit), or null with why not.</summary>
+    IReadOnlyList<PadWheelItem>? PadWheel(Vector2 pointer, out Vector2 centre, out string? why);
 }
 
 /// <summary>A screen whose pointer can jump between units, XCOM-style (the battle). Each returns where the pointer
@@ -84,6 +104,15 @@ public partial class PadDriver : Node
     private const int Synth = 9001;
 
     private PadOverlay _overlay = null!;
+    private ActionWheel _wheel = null!;
+    private bool _zoomHeld;
+    private double _wheelSliceAge = 99;
+    private int _wheelLastSlice = -1;
+
+    /// <summary>The action wheel is open (RT held in a battle).</summary>
+    public bool WheelOpen => _wheel.IsOpen;
+    /// <summary>LT is held in a battle (the right stick zooms).</summary>
+    public bool ZoomHeld => _zoomHeld;
     private Control? _lastTop;
     private bool? _pointerOverride;
     private Vector2 _ptr;
@@ -116,6 +145,8 @@ public partial class PadDriver : Node
         Pad.InstallMenuActions();
         var layer = new CanvasLayer { Layer = 120 };
         AddChild(layer);
+        _wheel = new ActionWheel();
+        layer.AddChild(_wheel);
         _overlay = new PadOverlay();
         layer.AddChild(_overlay);
         GInput.JoyConnectionChanged += OnJoyConnection;
@@ -291,6 +322,12 @@ public partial class PadDriver : Node
     /// <summary>One button going down or up. True = handled here (Godot's menus don't see it).</summary>
     private bool Button(PadButton b, bool pressed)
     {
+        // The action wheel open: B cancels it, the trigger letting go picks; nothing else acts underneath.
+        if (_wheel.IsOpen && Pad.Find(b, true, true) is not { Act: PadDo.ActionWheel })
+        {
+            if (pressed && b == PadButton.B) CloseWheel(pick: false);
+            return true;
+        }
         // Chords in a battle (Pad.cs "bat.mission" etc.): View held + a face button. View alone, tapped, is the report -
         // sent when it comes back up with no chord made, so holding it never opens the report as well.
         if (InBattle && b == PadButton.Back)
@@ -330,7 +367,8 @@ public partial class PadDriver : Node
             // A battle in menu-highlight mode keeps the battle's own buttons that don't clash with moving the highlight
             // (Kai, 2026-11-24: "work on controller mode more ... especially in game"): X confirms, Y picks the next
             // ready unit, Start is the menu, View the report, the right stick click the top view.
-            if (InBattle && b is PadButton.X or PadButton.Y or PadButton.Start or PadButton.Back or PadButton.RStick
+            if (InBattle && (b is PadButton.X or PadButton.Y or PadButton.Start or PadButton.Back or PadButton.RStick
+                    || Pad.Find(b, true, true) is { Act: PadDo.ActionWheel or PadDo.ZoomHold })
                 && Pad.Find(b, true, true) is { } battleBind)
             {
                 Do(battleBind, pressed);
@@ -428,6 +466,11 @@ public partial class PadDriver : Node
                 else if (_pageHeld == dir) _pageHeld = 0;
                 break;
             }
+            case PadDo.ActionWheel:
+                if (pressed) OpenWheel(); else CloseWheel(pick: true);
+                break;
+            case PadDo.ZoomHold: _zoomHeld = pressed; break;
+            case PadDo.AutoPlace: if (pressed && App.I.TopScreen is IPadAutoPlace ap) ap.PadAutoPlace(); break;
             case PadDo.ScrollUp: _scrollHeld = pressed ? -1 : (_scrollHeld == -1 ? 0 : _scrollHeld); if (pressed) _wheelAcc = 1; break;
             case PadDo.ScrollDown: _scrollHeld = pressed ? 1 : (_scrollHeld == 1 ? 0 : _scrollHeld); if (pressed) _wheelAcc = 1; break;
         }
@@ -503,6 +546,18 @@ public partial class PadDriver : Node
             if (_pageIn <= 0) { PageJumpNow(_pageHeld); _pageIn = FdgRaylib.Controller.PageJump.RepeatEvery; }
         }
 
+        if (_wheel.IsOpen)
+        {
+            if (!InBattle || App.I.TopScreen is not IPadWheel) _wheel.Close();
+            else
+            {
+                _wheel.Point(TestWheelSlice is { } ts ? RadialDir(ts) : left);
+                if (_wheel.Selected >= 0) { _wheelLastSlice = _wheel.Selected; _wheelSliceAge = 0; }
+                else _wheelSliceAge += delta;
+                left = Vector2.Zero;
+            }
+        }
+
         if (PointerMode)
         {
             MovePointer(left, delta);
@@ -512,6 +567,9 @@ public partial class PadDriver : Node
             if (InBattle && top is IPadCamera cam && !overScroll)
             {
                 Vector2 look = new(right.X, right.Y * (Pad.Prefs.InvertCameraTilt ? -1 : 1));
+                // LT held: the right stick zooms (up = in) and turns, but doesn't tilt (Kai, 2026-11-28 - zoom moved off RT).
+                if (_zoomHeld) { cam.PadZoom(right.Y, delta); look.Y = 0; }
+                if (_wheel.IsOpen) look = Vector2.Zero;
                 Vector2 move = EdgePan();
                 foreach (Vector2 d in _camHeld) move += d;
                 cam.PadCamera(look * Pad.Prefs.CameraSpeed, move.LimitLength(1f), delta);
@@ -712,6 +770,49 @@ public partial class PadDriver : Node
         return _aimTargets;
     }
 
+    // ================================================================== action wheel (Kai, 2026-11-28, decision 7)
+
+    /// <summary>Test driver: "padwheel:N" points the wheel at slice N (-1 = the middle) instead of the stick.</summary>
+    public static int? TestWheelSlice { get; set; }
+
+    private Vector2 RadialDir(int i)
+    {
+        if (i < 0 || _wheel.Items.Count == 0) return Vector2.Zero;
+        var d = FdgRaylib.Controller.RadialMenu.Direction(i, _wheel.Items.Count);
+        return new Vector2(d.X, d.Y);
+    }
+
+    private void OpenWheel()
+    {
+        if (App.I.TopScreen is not IPadWheel screen) return;
+        Vector2 at = PointerMode ? _ptr : (Focused() is { } f && f.IsVisibleInTree() ? PadOverlay.RootRect(f).GetCenter() : ViewSize / 2);
+        if (screen.PadWheel(at, out Vector2 centre, out string? why) is not { } items)
+        {
+            if (why != null) _overlay.Toast(why);
+            return;
+        }
+        ReleaseMouse();
+        _wheelLastSlice = -1;
+        _wheelSliceAge = 99;
+        _wheel.Open(items, centre);
+    }
+
+    private void CloseWheel(bool pick)
+    {
+        if (!_wheel.IsOpen) return;
+        int slice = _wheel.Selected >= 0 ? _wheel.Selected
+            : _wheelSliceAge <= FdgRaylib.Controller.RadialMenu.ReleaseGrace ? _wheelLastSlice : -1;
+        var items = _wheel.Items;
+        _wheel.Close();
+        TestWheelSlice = null;
+        if (!pick || slice < 0 || slice >= items.Count) return;
+        PadWheelItem it = items[slice];
+        if (!it.Enabled) { _overlay.Toast($"{it.Label}: {it.Why ?? "not available."}"); return; }
+        Hud.UiSound.Click();
+        // Picked on the next frame, outside the input handling (the decision may open a confirm box or a new prompt).
+        Callable.From(it.Choose).CallDeferred();
+    }
+
     // ================================================================== page jumps (Kai, 2026-11-28, decision 5)
 
     private int _pageHeld;
@@ -829,6 +930,15 @@ public partial class PadDriver : Node
             return;
         }
         App.I.Back();
+    }
+
+    /// <summary>The pointer (or highlight) is in a list long enough to page with LT / RT (the hint strip says so).</summary>
+    public bool InLongList()
+    {
+        if (PointerMode) return OverScrollable();
+        for (Node? n = Focused(); n is Control c; n = n.GetParent())
+            if (c is ScrollContainer sc && sc.GetVScrollBar().MaxValue - sc.Size.Y > 1 || c is ItemList { } il && il.GetVScrollBar().Visible || c is Tree) return true;
+        return false;
     }
 
     /// <summary>The pointer is over something that can scroll right now: a scroll box with more in it than shows, or a

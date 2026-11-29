@@ -99,4 +99,20 @@ public class AimAssistTests
         var panel = new List<AimAssist.Target> { new(0, 0, 1200, 900) };
         Assert.That(AimAssist.Nearest(new Vector2(10, 10), panel, 10), Is.Null);
     }
+
+    [Test]
+    public void OddSizedTargets_NeverThrow()
+    {
+        // A unit's box on screen at 1085.0878 + rounding threw "min greater than max" and froze the battle cursor.
+        var rnd = new System.Random(11);
+        for (int i = 0; i < 20000; i++)
+        {
+            float x = (float)(rnd.NextDouble() * 1900), y = (float)(rnd.NextDouble() * 1080);
+            float w = (float)(rnd.NextDouble() * 60 + 0.01), h = (float)(rnd.NextDouble() * 60 + 0.01);
+            var t = new List<AimAssist.Target> { new(x, y, w, h) };
+            var p = new Vector2(x + (float)(rnd.NextDouble() * 80 - 40), y + (float)(rnd.NextDouble() * 80 - 40));
+            Assert.DoesNotThrow(() => AimAssist.Pull(p, new Vector2(3, 2), t, 1f));
+        }
+        Assert.DoesNotThrow(() => new AimAssist.Target(1085.0878f - 14.000001f, 600, 28.000002f, 28).AimPoint(new Vector2(1090, 600)));
+    }
 }

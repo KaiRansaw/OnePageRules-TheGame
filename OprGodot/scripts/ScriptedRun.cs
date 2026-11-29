@@ -251,6 +251,8 @@ public partial class ScriptedRun : Node
                 if (name.StartsWith("padstick:")) Pads.PadDriver.TestLeftStick = stick; else Pads.PadDriver.TestRightStick = stick;
                 return;
             }
+            // "padwheel:N" points the open action wheel at slice N (-1 = the middle), as the left stick would.
+            if (name.StartsWith("padwheel:") && int.TryParse(name[9..], out int wheelSlice)) { Pads.PadDriver.TestWheelSlice = wheelSlice; _wait = 6; return; }
             if (name == "padwhere" && Pads.PadDriver.I is { } padW)
             {
                 GD.Print($"ScriptedRun: pad pointer at {padW.Pointer}, over {GetViewport().GuiGetHoveredControl()?.Name ?? "nothing"}");

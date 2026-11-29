@@ -83,6 +83,25 @@ public partial class PadOverlay : Control
 
     private Control? _lastFocus;
 
+    private bool _tabs;
+    private double _tabsAge = 99;
+
+    /// <summary>The screen in front has tabs (LB / RB) - looked up twice a second.</summary>
+    private bool HasTabs()
+    {
+        _tabsAge += GetProcessDeltaTime();
+        if (_tabsAge < 0.5) return _tabs;
+        _tabsAge = 0;
+        static bool Any(Node n)
+        {
+            foreach (Node c in n.GetChildren())
+                if (c is TabContainer { Visible: true } t && t.GetTabCount() > 1 && t.IsVisibleInTree() || Any(c)) return true;
+            return false;
+        }
+        _tabs = App.I.TopScreen is { } top && Any(top);
+        return _tabs;
+    }
+
     private WindowMark? _mark;
 
     /// <summary>Dialogs (embedded windows) are drawn above every layer of the main screen, so the highlight and pointer
@@ -163,7 +182,7 @@ public partial class PadOverlay : Control
     public override void _Draw()
     {
         if (!PadDriver.Active || !Pad.Prefs.Enabled) return;
-        if (_pad.PointerMode) { if (!InWindow(true)) DrawPointer(_pad.Pointer); }
+        if (_pad.PointerMode) { if (!InWindow(true) && !_pad.WheelOpen) DrawPointer(_pad.Pointer); }
         else if (InWindow(false)) { }
         // A list or table shows the highlight on its picked row - no glow round the whole box (Kai, 2026-11-24).
         else if (_pad.Focused() is { } f && f.IsVisibleInTree() && f is not (Tree or ItemList))
@@ -213,46 +232,29 @@ public partial class PadOverlay : Control
 
     private void DrawHints()
     {
+        // Kai, 2026-11-28 (decision 10): only what works right now - 3 to 5 hints for this screen and this moment
+        // (FdgApp Controller.PadHints decides which; the buttons come from Pad.cs, so a remapped button shows its own).
         var hints = new List<(PadButton[] Buttons, string Text)>();
-        PadButton B(string id) => Pad.All.First(b => b.Id == id).Button;
-        if (!_pad.PointerMode && _pad.InBattle)
+        bool pointer = _pad.PointerMode;
+        FdgRaylib.Controller.PadHintContext ctx;
+        if (_pad.WheelOpen) ctx = new(FdgRaylib.Controller.PadMoment.Wheel, pointer);
+        else if (_pad.OpenWindows().Any(w => w.IsEmbedded() && w is AcceptDialog or { Exclusive: true }))
+            ctx = new(FdgRaylib.Controller.PadMoment.Dialog, pointer);
+        else if (App.I.TopScreen is Battle.BattleScreen battle) ctx = battle.PadHintMoment(pointer);
+        else ctx = new(FdgRaylib.Controller.PadMoment.Menu, pointer, HasTabs: HasTabs(), InList: _pad.InLongList());
+        if (_pad.InBattle && _pad.TurnName() is { } who) hints.Add((Array.Empty<PadButton>(), $"{who}'s turn"));
+        foreach (var (id, text) in FdgRaylib.Controller.PadHints.For(ctx))
         {
-            // Battle, menu highlight: the d-pad walks the HUD buttons, the battle's own buttons still work.
-            if (_pad.TurnName() is { } who) hints.Add((Array.Empty<PadButton>(), $"{who}'s turn"));
-            hints.Add((new[] { B("menu.press") }, "Select"));
-            hints.Add((new[] { B("menu.back") }, "Step back"));
-            hints.Add((new[] { B("bat.confirm") }, "Confirm"));
-            hints.Add((new[] { B("bat.next") }, "Next unit"));
-            hints.Add((new[] { B("menu.tabl"), B("menu.tabr") }, "Panels"));
-            hints.Add((new[] { B("ptr.esc") }, "Menu"));
-            hints.Add((new[] { PadButton.Back }, "Hold: views"));
-            hints.Add((new[] { B("menu.pointer") }, "Pointer"));
-        }
-        else if (!_pad.PointerMode)
-        {
-            hints.Add((new[] { B("menu.press") }, "Select"));
-            hints.Add((new[] { B("menu.back") }, "Back"));
-            hints.Add((new[] { B("menu.info") }, "Hold for info"));
-            hints.Add((new[] { B("menu.tabl"), B("menu.tabr") }, "Tabs"));
-            hints.Add((new[] { B("menu.pointer") }, "Pointer"));
-        }
-        else if (_pad.InBattle)
-        {
-            if (_pad.TurnName() is { } who) hints.Add((Array.Empty<PadButton>(), $"{who}'s turn"));
-            hints.Add((new[] { B("ptr.click") }, "Click"));
-            hints.Add((new[] { B("ptr.right") }, "Step back"));
-            hints.Add((new[] { B("bat.confirm") }, "Confirm"));
-            hints.Add((new[] { B("bat.next") }, "Next unit"));
-            hints.Add((new[] { B("bat.tprev"), B("bat.tnext") }, "Targets"));
-            hints.Add((new[] { PadButton.DUp }, "Move camera"));
-            hints.Add((new[] { B("ptr.esc") }, "Menu"));
-            hints.Add((new[] { PadButton.Back }, "Hold: views"));
-        }
-        else
-        {
-            hints.Add((new[] { B("ptr.click") }, "Select"));
-            hints.Add((new[] { B("ptr.right") }, "Back"));
-            hints.Add((new[] { B("ptr.menus") }, "Highlight"));
+            if (Pad.All.FirstOrDefault(b => b.Id == id) is not { } bind) continue;
+            PadButton[] buttons = id switch
+            {
+                "menu.move" when ctx.Moment == FdgRaylib.Controller.PadMoment.Wheel => new[] { PadButton.LStick },
+                "menu.tabr" => new[] { Pad.All.First(b => b.Id == "menu.tabl").Button, bind.Button },
+                "menu.paged" => new[] { Pad.All.First(b => b.Id == "menu.pageu").Button, bind.Button },
+                "ptr.paged" => new[] { Pad.All.First(b => b.Id == "ptr.pageu").Button, bind.Button },
+                _ => new[] { bind.Button },
+            };
+            hints.Add((buttons, text));
         }
 
         // View held in a battle: the strip lists what each face button does with it (Pad.cs chords).

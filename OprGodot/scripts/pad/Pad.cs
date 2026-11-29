@@ -27,6 +27,12 @@ public enum PadDo
     /// <summary>Jump a page up / down in the list under the pointer or highlight, the highlight / pointer moving with it
     /// (Kai, 2026-11-28, decision 5). Over a zoomable view (the campaign map) it zooms instead.</summary>
     PageUp, PageDown,
+    /// <summary>Battle: hold for the picked unit's action wheel, let go to pick (Kai, 2026-11-28, decision 7).</summary>
+    ActionWheel,
+    /// <summary>Battle: held, the right stick zooms (up = in) instead of tilting the camera.</summary>
+    ZoomHold,
+    /// <summary>Deploying: put the picked unit down in a sensible legal spot (Kai, 2026-11-28, decision 9).</summary>
+    AutoPlace,
     /// <summary>Battle: a left click with Shift held - hold and move the pointer to draw a box round several models.</summary>
     BoxSelect,
 }
@@ -82,11 +88,17 @@ public static class Pad
         // Battle: on top of the pointer. Right stick turns/tilts the camera, triggers zoom, the pointer at the
         // screen edge pans it. The rest press the battle's own keys.
         new("bat.confirm", PadButton.X,      PadContext.Battle, "Confirm the move / shot (Space)", PadDo.Key, Key.Space),
+        // Kai, 2026-11-28 (decision 9): Auto-place while deploying. It shares X with Confirm - X places the unit while it
+        // isn't down yet, then X confirms it (lane 7's pick, in questions-for-kai). Give it its own button by changing
+        // this line.
+        new("bat.autoplace", PadButton.X,    PadContext.Battle, "Deploying, before the unit is down: Auto-place - drops it in a sensible legal spot in your zone (nudge it, then X confirms)", PadDo.AutoPlace),
         new("bat.next",    PadButton.Y,      PadContext.Battle, "Next ready unit - the pointer jumps to it", PadDo.NextUnit),
         new("bat.tprev",   PadButton.LB,     PadContext.Battle, "Previous target - jumps to the units you can pick right now (else enemies)", PadDo.PrevTarget),
         new("bat.tnext",   PadButton.RB,     PadContext.Battle, "Next target - shooting: enemies in range; activating: your ready units", PadDo.NextTarget),
-        new("bat.zoomout", PadButton.LT,     PadContext.Battle, "Zoom out", PadDo.ScrollDown),
-        new("bat.zoomin",  PadButton.RT,     PadContext.Battle, "Zoom in", PadDo.ScrollUp),
+        // Kai, 2026-11-28 (decision 7): RT is the action wheel; zoom moved to LT + right stick (lane 7's pick, in
+        // questions-for-kai).
+        new("bat.wheel",   PadButton.RT,     PadContext.Battle, "Hold: the picked unit's action wheel - point the left stick at an action, let go of RT to pick it (let go with the stick in the middle = cancel)", PadDo.ActionWheel),
+        new("bat.zoom",    PadButton.LT,     PadContext.Battle, "Hold + right stick up / down: zoom in / out", PadDo.ZoomHold),
         // Kai, 2026-11-24: the d-pad moves the camera over the table (the right stick still turns and tilts it).
         new("bat.camu",    PadButton.DUp,    PadContext.Battle, "Move the camera forward", PadDo.CameraMove),
         new("bat.camd",    PadButton.DDown,  PadContext.Battle, "Move the camera back", PadDo.CameraMove),
@@ -103,6 +115,9 @@ public static class Pad
         new("bat.top",     PadButton.RStick, PadContext.Battle, "Top view (T)", PadDo.Key, Key.T),
     };
 
+    /// <summary>The battle is deploying a unit that isn't down yet (Auto-place would do something).</summary>
+    public static bool AutoPlaceReady => App.I?.TopScreen is IPadAutoPlace { PadCanAutoPlace: true };
+
     /// <summary>The saved override for an action, if Kai has set one.</summary>
     public static PadButton? Override(string id) =>
         Prefs.Buttons.TryGetValue(id, out string? name) && Enum.TryParse(name, true, out PadButton b) ? b : null;
@@ -112,7 +127,13 @@ public static class Pad
     {
         if (Chord(button, battle) is { } chord) return chord;
         if (!pointer) return All.FirstOrDefault(b => b.Where == PadContext.Menus && b.Act != PadDo.Native && b.Button == button && !b.IsChord);
-        if (battle && All.FirstOrDefault(b => b.Where == PadContext.Battle && b.Button == button && !b.IsChord) is { } bat) return bat;
+        if (battle)
+        {
+            var bats = All.Where(b => b.Where == PadContext.Battle && b.Button == button && !b.IsChord).ToList();
+            // Auto-place only while it can do something (a unit to deploy, not yet down); otherwise the button's other line.
+            if (bats.FirstOrDefault(b => b.Act == PadDo.AutoPlace) is { } auto && AutoPlaceReady) return auto;
+            if (bats.FirstOrDefault(b => b.Act != PadDo.AutoPlace) is { } bat) return bat;
+        }
         return All.FirstOrDefault(b => b.Where == PadContext.Pointer && b.Button == button && !b.IsChord);
     }
 

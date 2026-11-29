@@ -50,8 +50,12 @@ public static class AimAssist
         {
             float insetX = Math.Min(W / 2, Math.Max(H / 2, 10f));
             float insetY = Math.Min(H / 2, Math.Max(W / 2, 10f));
-            return new Vector2(Math.Clamp(p.X, X + insetX, X + W - insetX), Math.Clamp(p.Y, Y + insetY, Y + H - insetY));
+            // Float rounding can put the low end a hair above the high end on a thin target (it threw - lane 7 bug,
+            // the cursor froze in the battle): then the middle is the aim.
+            return new Vector2(Between(p.X, X + insetX, X + W - insetX), Between(p.Y, Y + insetY, Y + H - insetY));
         }
+
+        private static float Between(float v, float lo, float hi) => lo >= hi ? (lo + hi) / 2 : Math.Clamp(v, lo, hi);
     }
 
     /// <summary>The target the cursor is on or nearest to (the smallest one it is inside, for a button inside a row),

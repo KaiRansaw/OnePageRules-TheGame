@@ -16,7 +16,7 @@ namespace OprGodot.Battle;
 /// <para>Decisions the Godot build has a screen for go to the player; the rest are made by the official bot
 /// for the player (autopilot, <see cref="HybridResolverRegistry"/>) and the prompt line says so.</para>
 /// </summary>
-public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked, Screens.ISettingsAware, Pads.IPadCamera, Pads.IPadTargets, Pads.IPadSeats, Pads.IPadKeys, Pads.IPadPanels
+public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked, Screens.ISettingsAware, Pads.IPadCamera, Pads.IPadWheel, Pads.IPadAutoPlace, Pads.IPadTargets, Pads.IPadSeats, Pads.IPadKeys, Pads.IPadPanels
 {
     public GameSession Session { get; set; } = null!;
 
@@ -673,6 +673,76 @@ public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked,
         }
         if (pan != Vector2.Zero)
             Pan(pan * (float)dt * _distance / Horizon.DistanceScale * 0.8f * Mathf.Clamp(Pads.Pad.Prefs.CameraSpeed, 0.25f, 3f));
+    }
+
+    /// <summary>LT held + right stick up / down on a controller: zoom in / out (Kai, 2026-11-28 - zoom moved off RT,
+    /// which now opens the action wheel). <paramref name="rate"/> -1..1, negative = in.</summary>
+    public void PadZoom(float rate, double dt)
+    {
+        if (!IsVisibleInTree() || Mathf.Abs(rate) < 0.01f) return;
+        _distance = Mathf.Clamp(_distance * Mathf.Pow(1.1f, rate * (float)dt * 14f), 8f * Horizon.DistanceScale, 220f * Horizon.DistanceScale);
+        ApplyCamera();
+    }
+
+    // ================================================================== controller hint strip (Kai, 2026-11-28, decision 10)
+
+    /// <summary>What the battle is asking now, for the controller's hint strip (FdgApp Controller.PadHints picks the hints).</summary>
+    public FdgRaylib.Controller.PadHintContext PadHintMoment(bool pointer)
+    {
+        Decision? d = Decisions.Current;
+        bool confirm = d?.ConfirmText != null;
+        bool back = d != null && (d.CancelLabel != null || confirm || d is ActivateDecision { Picked: not null });
+        var m = d switch
+        {
+            null => FdgRaylib.Controller.PadMoment.BattleWait,
+            ActivateDecision a => a.Picked == null ? FdgRaylib.Controller.PadMoment.Activate : FdgRaylib.Controller.PadMoment.ActivatePicked,
+            ActionDecision => FdgRaylib.Controller.PadMoment.Action,
+            MoveDecision => FdgRaylib.Controller.PadMoment.Move,
+            ShootDecision => FdgRaylib.Controller.PadMoment.Shoot,
+            PlaceDecision p => p.CanAutoPlace ? FdgRaylib.Controller.PadMoment.Deploy : FdgRaylib.Controller.PadMoment.DeployPlaced,
+            _ => FdgRaylib.Controller.PadMoment.BattleOther,
+        };
+        return new FdgRaylib.Controller.PadHintContext(m, pointer, confirm, back);
+    }
+
+    // ================================================================== controller auto-place (Kai, 2026-11-28, decision 9)
+
+    public bool PadCanAutoPlace => Decisions.Current is PlaceDecision { CanAutoPlace: true };
+
+    public void PadAutoPlace()
+    {
+        if (Decisions.Current is PlaceDecision p) p.AutoPlace(this);
+    }
+
+    // ================================================================== controller action wheel (Kai, 2026-11-28, decision 7)
+
+    /// <summary>Hold RT: the open decision's actions as a wheel round the picked unit - the 2x2 book actions (or Shoot /
+    /// Charge / End after a move) and the "Other actions" (spells, special actions), disabled ones with their reason.
+    /// While picking a unit to activate with none picked yet, the unit under the pointer is picked first.</summary>
+    public IReadOnlyList<Pads.PadWheelItem>? PadWheel(Vector2 pointer, out Vector2 centre, out string? why)
+    {
+        centre = pointer;
+        why = null;
+        Decision? d = Decisions.Current;
+        if (d == null) { why = "Nothing to choose right now."; return null; }
+        if (d is ActivateDecision { Picked: null }) d.TableClick(this, pointer);
+        if (d is ActivateDecision { Picked: null })
+        {
+            why = "Pick a unit first - point at one of yours (or press Y for the next ready one), then hold RT.";
+            return null;
+        }
+        var items = new List<Pads.PadWheelItem>();
+        if (d.Actions is { Count: > 0 } actions)
+            foreach (ActionSlot a in actions)
+                items.Add(new Pads.PadWheelItem(a.Label, a.Icon, a.Enabled, a.Tooltip, a.Dim, a.Choose));
+        if (items.Count > 0 && d.Rows is { } rows)
+            foreach (ChoiceRow r in rows.Where(r => r.Pick != null || !r.Enabled).Take(12 - items.Count))
+                items.Add(new Pads.PadWheelItem(r.Label, r.Icon ?? d.RowIcon, r.Enabled && r.Pick != null,
+                    r.Enabled ? r.Detail : r.Reason ?? "Not available.", false, r.Pick ?? (() => { })));
+        if (items.Count == 0) { why = "No actions to pick here - " + d.Prompt; return null; }
+        if (_selected != null && _table.UnitCentre(_selected) is { } c && !_table.Camera.IsPositionBehind(c))
+            centre = _table.Camera.UnprojectPosition(c);
+        return items;
     }
 
     // ================================================================== controller seats (Kai, 2026-11-24)
