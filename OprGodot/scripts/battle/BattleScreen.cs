@@ -680,7 +680,7 @@ public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked,
     public void PadZoom(float rate, double dt)
     {
         if (!IsVisibleInTree() || Mathf.Abs(rate) < 0.01f) return;
-        _distance = Mathf.Clamp(_distance * Mathf.Pow(1.1f, rate * (float)dt * 14f), 8f * Horizon.DistanceScale, 220f * Horizon.DistanceScale);
+        _distance = Mathf.Clamp(_distance * Mathf.Pow(1.1f, rate * (float)dt * 7f), 8f * Horizon.DistanceScale, 220f * Horizon.DistanceScale);
         ApplyCamera();
     }
 
