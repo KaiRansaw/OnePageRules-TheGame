@@ -57,6 +57,15 @@ public partial class PadOverlay : Control
             _toast.Position = new Vector2((size.X - _toast.Size.X) / 2, 70);
         }
         bool menus = PadDriver.Active && !_pad.PointerMode;
+        // A new highlight is scrolled into view in every list it sits in (Godot's ScrollContainers don't follow focus
+        // unless told; the pad's own moves skipped rows below the fold). Only on a change, so the right stick can still
+        // scroll a list away from the highlight to read it.
+        Control? focus = menus ? GetViewport().GuiGetFocusOwner() : null;
+        if (focus != _lastFocus)
+        {
+            _lastFocus = focus;
+            if (focus != null && focus.IsVisibleInTree()) ScrollIntoView(focus);
+        }
         string? tip = menus && _pad.InfoHeld ? _pad.FocusedInfo(out Rect2 at) : null;
         _info.Visible = tip != null;
         if (tip != null)
@@ -69,6 +78,36 @@ public partial class PadOverlay : Control
             _info.Position = new Vector2(Math.Clamp(r.Position.X, 10, size.X - _info.Size.X - 10), Math.Max(10, y));
         }
         QueueRedraw();
+    }
+
+    private Control? _lastFocus;
+
+    /// <summary>Scrolls every list round <paramref name="c"/> so it shows (innermost list first).</summary>
+    public static void ScrollIntoView(Control c)
+    {
+        for (Node? n = c.GetParent(); n != null; n = n.GetParent())
+            if (n is ScrollContainer sc && sc.IsVisibleInTree()) sc.EnsureControlVisible(c);
+    }
+
+    /// <summary>The part of <paramref name="c"/> that is actually on screen: its rect cut down by every scrolling or
+    /// clipping panel it sits in, and by the window. Null when none of it shows.</summary>
+    public static Rect2? OnScreen(Control c)
+    {
+        Rect2 r = c.GetGlobalRect();
+        for (Node? n = c.GetParent(); n != null; n = n.GetParent())
+        {
+            if (n is Control k && (k is ScrollContainer || k.ClipContents))
+            {
+                Rect2 clip = k.GetGlobalRect();
+                if (!clip.Intersects(r)) return null;
+                r = r.Intersection(clip);
+            }
+            if (n is Window) break;
+        }
+        Rect2 view = c.GetViewportRect();
+        if (!view.Intersects(r)) return null;
+        r = r.Intersection(view);
+        return r.Size.X < 2 || r.Size.Y < 2 ? null : r;
     }
 
     public override void _Draw()
@@ -85,9 +124,16 @@ public partial class PadOverlay : Control
                 for (int i = 1; i <= 6; i++) DrawRect(p.Grow(i * 2), HudKit.Lime with { A = 0.16f / i }, false, 2f);
                 DrawRect(p, HudKit.Lime with { A = 0.85f }, false, 2f);
             }
-            Rect2 r = f.GetGlobalRect().Grow(3);
-            DrawRect(r, HudKit.Lime with { A = 0.10f });
-            DrawRect(r, HudKit.Lime, false, 2.5f);
+            // Kai, 2026-11-28 (screenshot: a lime box floating above the Army Forge upgrade list): the highlight was drawn
+            // at the control's full rect even when that control was scrolled out of its list, so it floated over
+            // whatever sat there. Now it is clipped to every scrolling / clipping panel round it, and not drawn at all
+            // when nothing of the control is on screen (focus changes scroll it into view - see _Process).
+            if (OnScreen(f) is { } shown)
+            {
+                Rect2 r = shown.Grow(3);
+                DrawRect(r, HudKit.Lime with { A = 0.10f });
+                DrawRect(r, HudKit.Lime, false, 2.5f);
+            }
         }
         if (Pad.Prefs.ShowHints) DrawHints();
     }
@@ -166,7 +212,7 @@ public partial class PadOverlay : Control
         var strip = new Rect2(x - 12, y - 14, width + 12, 29);
         // Never cover what the player is on: the strip steps aside while the highlight or pointer is under it.
         Rect2? on = _pad.PointerMode ? new Rect2(_pad.Pointer - new Vector2(16, 16), new Vector2(32, 32))
-            : GetViewport().GuiGetFocusOwner()?.GetGlobalRect();
+            : GetViewport().GuiGetFocusOwner() is { } fo ? OnScreen(fo) : null;
         if (on is { } o && o.Intersects(strip)) return;
         DrawRect(strip, new Color(0, 0, 0, 0.6f));
         foreach (var (buttons, text) in hints)
