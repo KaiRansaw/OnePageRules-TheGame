@@ -68,6 +68,13 @@ public partial class ScrollKeeper : Node
         if (intent) _intentMs = Time.GetTicksMsec();
     }
 
+    private static ScrollKeeper? _i;
+    public override void _EnterTree() => _i = this;
+
+    /// <summary>The controller driver says the player is scrolling on purpose (its pad events are handled before they
+    /// reach <see cref="_Input"/> here) - an LT page jump to the top must stay at the top.</summary>
+    public static void NoteIntent() { if (_i != null) _i._intentMs = Time.GetTicksMsec(); }
+
     private void OnNodeAdded(Node n)
     {
         if (n is not VScrollBar bar || _live.ContainsKey(bar.GetInstanceId())) return;

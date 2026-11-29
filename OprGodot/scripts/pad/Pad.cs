@@ -24,6 +24,9 @@ public enum PadDo
     PrevTarget, NextTarget, NextUnit,
     /// <summary>Battle: slide the camera over the table while held (which way = the button's d-pad direction).</summary>
     CameraMove,
+    /// <summary>Jump a page up / down in the list under the pointer or highlight, the highlight / pointer moving with it
+    /// (Kai, 2026-11-28, decision 5). Over a zoomable view (the campaign map) it zooms instead.</summary>
+    PageUp, PageDown,
     /// <summary>Battle: a left click with Shift held - hold and move the pointer to draw a box round several models.</summary>
     BoxSelect,
 }
@@ -64,8 +67,8 @@ public static class Pad
         new("menu.info",   PadButton.Y,      PadContext.Menus, "Hold: what the highlighted thing does (its hover text)", PadDo.Info),
         new("menu.tabl",   PadButton.LB,     PadContext.Menus, "Previous tab (in a battle: the previous panel)", PadDo.PrevTab),
         new("menu.tabr",   PadButton.RB,     PadContext.Menus, "Next tab (in a battle: the next panel - Actions, unit card, army list, buttons, Mission, report)", PadDo.NextTab),
-        new("menu.scrollu",PadButton.LT,     PadContext.Menus, "Scroll up (or right stick)", PadDo.ScrollUp),
-        new("menu.scrolld",PadButton.RT,     PadContext.Menus, "Scroll down (or right stick)", PadDo.ScrollDown),
+        new("menu.pageu",  PadButton.LT,     PadContext.Menus, "Long lists: jump a page up, the highlight moves with it (hold to keep going; the right stick scrolls smoothly)", PadDo.PageUp),
+        new("menu.paged",  PadButton.RT,     PadContext.Menus, "Long lists: jump a page down, the highlight moves with it (hold to keep going; the right stick scrolls smoothly)", PadDo.PageDown),
         new("menu.pointer",PadButton.LStick, PadContext.Menus, "Switch to the pointer", PadDo.TogglePointer),
 
         // Pointer: the left stick moves a pointer that clicks like the mouse.
@@ -73,8 +76,8 @@ public static class Pad
         new("ptr.right",   PadButton.B,      PadContext.Pointer, "Back a page in menus; in the battle and editors, right click - step back / let go", PadDo.RightClick),
         new("ptr.esc",     PadButton.Start,  PadContext.Pointer, "Menu / cancel (Esc)", PadDo.Key, Key.Escape),
         new("ptr.menus",   PadButton.LStick, PadContext.Pointer, "Switch to the menu highlight", PadDo.TogglePointer),
-        new("ptr.scrollu", PadButton.LT,     PadContext.Pointer, "Scroll up / zoom (right stick too)", PadDo.ScrollUp),
-        new("ptr.scrolld", PadButton.RT,     PadContext.Pointer, "Scroll down / zoom (right stick too)", PadDo.ScrollDown),
+        new("ptr.pageu",   PadButton.LT,     PadContext.Pointer, "Long lists: jump a page up under the pointer (hold to keep going; the right stick scrolls smoothly). On the campaign map: zoom out", PadDo.PageUp),
+        new("ptr.paged",   PadButton.RT,     PadContext.Pointer, "Long lists: jump a page down under the pointer (hold to keep going; the right stick scrolls smoothly). On the campaign map: zoom in", PadDo.PageDown),
 
         // Battle: on top of the pointer. Right stick turns/tilts the camera, triggers zoom, the pointer at the
         // screen edge pans it. The rest press the battle's own keys.

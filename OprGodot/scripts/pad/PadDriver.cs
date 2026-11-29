@@ -245,6 +245,7 @@ public partial class PadDriver : Node
             return;
         }
         Hud.UiJuice.NoteInput(e);
+        Hud.ScrollKeeper.NoteIntent();
 
         // Two players at one computer: only the controller of the player whose turn it is plays. Start (the pause
         // menu) works for both.
@@ -412,6 +413,20 @@ public partial class PadDriver : Node
                 if (Dir(bind.Button) is { } d) { if (pressed) _camHeld.Add(d); else _camHeld.Remove(d); }
                 break;
             case PadDo.BoxSelect: Mouse(MouseButton.Left, pressed, shift: true); break;
+            case PadDo.PageUp or PadDo.PageDown:
+            {
+                int dir = bind.Act == PadDo.PageDown ? 1 : -1;
+                // Over the campaign map (a zoomable view) the triggers zoom, as before (Build 3.96).
+                if (PointerMode && OverZoomSurface())
+                {
+                    _scrollHeld = pressed ? dir : (_scrollHeld == dir ? 0 : _scrollHeld);
+                    if (pressed) _wheelAcc = 1;
+                    break;
+                }
+                if (pressed) { PageJumpNow(dir); _pageHeld = dir; _pageIn = FdgRaylib.Controller.PageJump.RepeatAfter; }
+                else if (_pageHeld == dir) _pageHeld = 0;
+                break;
+            }
             case PadDo.ScrollUp: _scrollHeld = pressed ? -1 : (_scrollHeld == -1 ? 0 : _scrollHeld); if (pressed) _wheelAcc = 1; break;
             case PadDo.ScrollDown: _scrollHeld = pressed ? 1 : (_scrollHeld == 1 ? 0 : _scrollHeld); if (pressed) _wheelAcc = 1; break;
         }
@@ -480,6 +495,12 @@ public partial class PadDriver : Node
         Vector2 left = Stick(JoyAxis.LeftX, JoyAxis.LeftY), right = Stick(JoyAxis.RightX, JoyAxis.RightY);
         if (left != Vector2.Zero || right != Vector2.Zero) SetActive(true);
         if (!Active) return;
+
+        if (_pageHeld != 0)
+        {
+            _pageIn -= delta;
+            if (_pageIn <= 0) { PageJumpNow(_pageHeld); _pageIn = FdgRaylib.Controller.PageJump.RepeatEvery; }
+        }
 
         if (PointerMode)
         {
@@ -688,6 +709,105 @@ public partial class PadDriver : Node
         if (App.I.TopScreen is IPadTargets units)
             foreach (Rect2 r in units.PadTargetRects()) Add(r);
         return _aimTargets;
+    }
+
+    // ================================================================== page jumps (Kai, 2026-11-28, decision 5)
+
+    private int _pageHeld;
+    private double _pageIn;
+
+    /// <summary>LT / RT: a page up / down in the list under the pointer (cursor mode) or holding the highlight (menu mode),
+    /// else the screen's biggest list. A list or table moves its picked row a page; a scroll box scrolls a page and the
+    /// highlight goes to the row now where it was (at the end of the list: to the last row), the pointer stays put over
+    /// the new rows (at the end: it goes to the last row).</summary>
+    private void PageJumpNow(int dir)
+    {
+        Control? from = PointerMode ? GetViewport().GuiGetHoveredControl() : GetViewport().GuiGetFocusOwner();
+        ScrollContainer? sc = null;
+        for (Node? n = from; n != null; n = n.GetParent())
+        {
+            if (n is Tree or ItemList && PageRows((Control)n, dir)) return;
+            if (n is ScrollContainer s && s.IsVisibleInTree() && s.GetVScrollBar().MaxValue - s.Size.Y > 1) { sc = s; break; }
+            if (n is Window) break;
+        }
+        if (sc == null && ActiveRoot() is { } root)
+            sc = Descendants<ScrollContainer>(root).Where(s => s.IsVisibleInTree() && s.GetVScrollBar().MaxValue - s.Size.Y > 1)
+                .MaxBy(s => s.Size.X * s.Size.Y);
+        if (sc == null)
+        {
+            // No scroll box: a list or table on the screen pages its rows (the army picker's table...).
+            if (ActiveRoot() is { } r2 && Descendants<Control>(r2).Where(c => c is Tree or ItemList && c.IsVisibleInTree())
+                    .MaxBy(c => c.Size.X * c.Size.Y) is { } table)
+                PageRows(table, dir);
+            return;
+        }
+        ScrollBar bar = sc.GetVScrollBar();
+        double before = sc.ScrollVertical, page = bar.Page > 1 ? bar.Page : sc.Size.Y, content = bar.MaxValue;
+        bool atEnd = FdgRaylib.Controller.PageJump.AtEnd(before, page, content, dir);
+        Vector2 keepAt = PointerMode ? _ptr : from is { } f && f.IsVisibleInTree() ? f.GetGlobalRect().GetCenter() : sc.GetGlobalRect().GetCenter();
+        sc.ScrollVertical = (int)Math.Round(FdgRaylib.Controller.PageJump.Scroll(before, page, content, dir));
+        if (OS.IsDebugBuild() && ScriptedRun.IsRequested) GD.Print($"Pad page {dir}: {sc.Name} {before} -> {sc.ScrollVertical} (page {page}, content {content}, at end {atEnd})");
+        Hud.UiSound.Click();
+        // Wait a frame for the rows to move, then put the highlight / pointer on the row now under the same spot.
+        ScrollContainer box = sc;
+        Callable.From(() =>
+        {
+            if (!IsInstanceValid(box)) return;
+            if (PointerMode) SendMotion(Vector2.Zero); // the rows moved under the pointer: hover what is there now
+            // Rows wholly in view (one cut off at the list's edge would be highlighted half out of sight). In cursor mode
+            // the rows are still mouse-only, so anything clickable counts.
+            bool Whole(Control c) => PadOverlay.OnScreen(c) is { } on && on.Size.Y >= c.GetGlobalRect().Size.Y * 0.9f;
+            List<Control> rows = (PointerMode ? Descendants<Control>(box).Where(c => c.IsVisibleInTree() && (CanFocus(c) || Opens(c)))
+                : Focusables(box)).Where(Whole).ToList();
+            if (rows.Count == 0) return;
+            Control land = atEnd
+                ? (dir > 0 ? rows.MaxBy(c => c.GetGlobalRect().Position.Y)! : rows.MinBy(c => c.GetGlobalRect().Position.Y)!)
+                : rows.MinBy(c => c.GetGlobalRect().GetCenter().DistanceSquaredTo(keepAt))!;
+            if (PointerMode)
+            {
+                if (atEnd) GlideTo(land.GetGlobalRect().GetCenter());
+            }
+            else
+            {
+                Unlock(box);
+                land.GrabFocus();
+            }
+        }).CallDeferred();
+    }
+
+    /// <summary>A page of rows in a list or table: the picked row moves about a page and is scrolled to. False when it
+    /// has no rows.</summary>
+    private static bool PageRows(Control c, int dir)
+    {
+        if (c is ItemList list && list.ItemCount > 0)
+        {
+            int[] sel = list.GetSelectedItems();
+            float rowH = Math.Max(8f, list.GetItemRect(0).Size.Y);
+            int perPage = Math.Max(1, (int)(list.Size.Y / rowH) / Math.Max(1, list.MaxColumns == 0 ? 1 : list.MaxColumns));
+            int i = FdgRaylib.Controller.PageJump.Row(sel.Length == 0 ? -1 : sel[0], list.ItemCount, perPage, dir);
+            while (i > 0 && i < list.ItemCount - 1 && list.IsItemDisabled(i)) i += dir;
+            if (i < 0) return false;
+            list.Select(i);
+            list.EnsureCurrentIsVisible();
+            list.EmitSignal(ItemList.SignalName.ItemSelected, i);
+            Hud.UiSound.Click();
+            return true;
+        }
+        if (c is Tree tree && FirstRow(tree) is { } first)
+        {
+            var rows = new List<TreeItem>();
+            for (TreeItem? t = first; t != null; t = t.GetNextVisible()) if (t.IsSelectable(0)) rows.Add(t);
+            if (rows.Count == 0) return false;
+            float rowH = Math.Max(8f, tree.GetItemAreaRect(rows[0]).Size.Y);
+            int perPage = Math.Max(1, (int)(tree.Size.Y / rowH) - 1);
+            int at = tree.GetSelected() is { } s ? rows.IndexOf(s) : -1;
+            int i = FdgRaylib.Controller.PageJump.Row(at, rows.Count, perPage, dir);
+            rows[i].Select(0);
+            tree.ScrollToItem(rows[i]);
+            Hud.UiSound.Click();
+            return true;
+        }
+        return false;
     }
 
     /// <summary>B on a menu screen: close what's open on top first (a popup window, the army picture grid), else go
