@@ -241,6 +241,21 @@ public partial class ScriptedRun : Node
                 _wait = 12;
                 return;
             }
+            // "padstick:x;y" holds the left stick there (-1..1, after the deadzone), "padrstick:x;y" the right one; an empty
+            // value lets go. "padwhere" prints where the pad pointer is.
+            if (name.StartsWith("padstick:") || name.StartsWith("padrstick:"))
+            {
+                string v = name[(name.IndexOf(':') + 1)..];
+                Vector2? stick = v.Split(';') is [var sx, var sy] && float.TryParse(sx, System.Globalization.CultureInfo.InvariantCulture, out float fx)
+                    && float.TryParse(sy, System.Globalization.CultureInfo.InvariantCulture, out float fy) ? new Vector2(fx, fy) : null;
+                if (name.StartsWith("padstick:")) Pads.PadDriver.TestLeftStick = stick; else Pads.PadDriver.TestRightStick = stick;
+                return;
+            }
+            if (name == "padwhere" && Pads.PadDriver.I is { } padW)
+            {
+                GD.Print($"ScriptedRun: pad pointer at {padW.Pointer}, over {GetViewport().GuiGetHoveredControl()?.Name ?? "nothing"}");
+                return;
+            }
             if (name.StartsWith("pads:")) { Pads.PadDriver.TestPads = name[5..].Split(';').Select(int.Parse).ToList(); return; }
             // "say" prints what the battle is asking now (the open decision and its prompt) and which screen is on top.
             if (name == "say")

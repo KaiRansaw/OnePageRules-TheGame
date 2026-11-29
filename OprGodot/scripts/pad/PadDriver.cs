@@ -23,6 +23,8 @@ public interface IPadTargets
     Vector2? PadSnap(Vector2 at);
     /// <summary>The pointer is over a pickable unit (it slows down there).</summary>
     bool PadOverTarget(Vector2 at);
+    /// <summary>Where the units the open decision can pick are on screen - the cursor's aim assist pulls onto them.</summary>
+    IEnumerable<Rect2> PadTargetRects() => Array.Empty<Rect2>();
 }
 
 /// <summary>A screen that takes the battle keys a controller presses straight from the driver, instead of as key
@@ -572,6 +574,9 @@ public partial class PadDriver : Node
     /// taken off and the rest rescaled so a light push is slow and a full push is fast.</summary>
     private Vector2 Stick(JoyAxis x, JoyAxis y)
     {
+        // Test driver: "padstick:x;y;frames" holds the left stick there (the cloud has no controller).
+        if (TestLeftStick is { } fake && x == JoyAxis.LeftX) return fake;
+        if (TestRightStick is { } fakeR && x == JoyAxis.RightX) return fakeR;
         Vector2 v = Vector2.Zero;
         int? only = TurnDevice();
         foreach (int d in GInput.GetConnectedJoypads())
@@ -623,17 +628,66 @@ public partial class PadDriver : Node
             }
             return;
         }
-        // A curve: small pushes for fine aim, a full push crosses the screen in about 1.6 s. Slower over a button.
+        // A curve: small pushes for fine aim, a full push crosses the screen in about 1.6 s.
+        // Aim assist (Kai, 2026-11-28, decision 2 - Destiny-style): slower over anything clickable and a gentle pull onto
+        // it, never against the stick (FdgApp Controller.AimAssist, tested there).
         float curve = Mathf.Pow(stick.Length(), 2.2f);
-        bool overButton = GetViewport().GuiGetHoveredControl() is BaseButton or Slider { Editable: true }
-            || (App.I.TopScreen is IPadTargets tg && tg.PadOverTarget(_ptr));
-        float speed = 1200f * Math.Clamp(Pad.Prefs.PointerSpeed, 0.25f, 3f) * curve * (overButton ? 0.6f : 1f);
+        var targets = AimTargets(delta);
+        var at = new System.Numerics.Vector2(_ptr.X, _ptr.Y);
+        float strength = Math.Clamp(Pad.Prefs.AimAssist, 0f, 1f);
+        float slow = FdgRaylib.Controller.AimAssist.SpeedScale(at, targets, strength);
+        float speed = 1200f * Math.Clamp(Pad.Prefs.PointerSpeed, 0.25f, 3f) * curve * slow;
         Vector2 moved = stick.Normalized() * speed * (float)delta;
+        var pull = FdgRaylib.Controller.AimAssist.Pull(at, new System.Numerics.Vector2(moved.X, moved.Y), targets, strength);
+        moved += new Vector2(pull.X, pull.Y);
         Vector2 size = ViewSize;
         Vector2 next = new(Math.Clamp(_ptr.X + moved.X, 0, size.X - 1), Math.Clamp(_ptr.Y + moved.Y, 0, size.Y - 1));
         Vector2 rel = next - _ptr;
         _ptr = next;
         if (rel != Vector2.Zero) SendMotion(rel);
+    }
+
+    private readonly List<FdgRaylib.Controller.AimAssist.Target> _aimTargets = new();
+    private double _aimTargetsAge = 99;
+
+    /// <summary>What the cursor's aim assist aims at: every clickable thing showing in the popup or screen in front
+    /// (buttons, sliders, text boxes, each tab of a tab strip, anything with hover text), plus in a battle the units the
+    /// open decision can pick. Re-read five times a second - lists scroll and rebuild under the cursor.</summary>
+    private List<FdgRaylib.Controller.AimAssist.Target> AimTargets(double delta)
+    {
+        _aimTargetsAge += delta;
+        if (_aimTargetsAge < 0.2) return _aimTargets;
+        _aimTargetsAge = 0;
+        _aimTargets.Clear();
+        void Add(Rect2 r) => _aimTargets.Add(new(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y));
+        void Walk(Node n)
+        {
+            if (n is Control c)
+            {
+                if (!c.IsVisibleInTree()) return;
+                if (c is TabBar bar)
+                {
+                    for (int i = 0; i < bar.TabCount; i++)
+                        if (!bar.IsTabDisabled(i) && !bar.IsTabHidden(i))
+                        {
+                            Rect2 tr = bar.GetTabRect(i);
+                            if (PadOverlay.OnScreen(bar) is { } clip && clip.Intersects(new Rect2(bar.GetGlobalRect().Position + tr.Position, tr.Size)))
+                                Add(new Rect2(bar.GetGlobalRect().Position + tr.Position, tr.Size).Intersection(clip));
+                        }
+                }
+                else if (c is BaseButton { Disabled: false } or Slider { Editable: true } or LineEdit { Editable: true }
+                         || (c.MouseFilter != Control.MouseFilterEnum.Ignore && !string.IsNullOrEmpty(c.TooltipText) && c is not ScrollBar and not Container))
+                {
+                    if (PadOverlay.OnScreen(c) is { } shown) Add(shown);
+                }
+                if (c is TabContainer tc && tc.GetTabBar() is { } inner) Walk(inner);
+            }
+            foreach (Node child in n.GetChildren()) Walk(child);
+        }
+        if (ActiveRoot() is { } root) Walk(root);
+        if (App.I.TopScreen is IPadTargets units)
+            foreach (Rect2 r in units.PadTargetRects()) Add(r);
+        return _aimTargets;
     }
 
     /// <summary>B on a menu screen: close what's open on top first (a popup window, the army picture grid), else go
@@ -1155,6 +1209,10 @@ public partial class PadDriver : Node
         PadButton.DUp => JoyButton.DpadUp, PadButton.DDown => JoyButton.DpadDown,
         PadButton.DLeft => JoyButton.DpadLeft, _ => JoyButton.DpadRight,
     };
+
+    /// <summary>ScriptedRun "padstick:x;y" / "padrstick:x;y": hold a stick there (after the deadzone; "padstick:" alone lets go).</summary>
+    public static Vector2? TestLeftStick { get; set; }
+    public static Vector2? TestRightStick { get; set; }
 
     /// <summary>ScriptedRun "padptr:x;y": put the pointer there (canvas coordinates).</summary>
     public void TestPointer(Vector2 at)

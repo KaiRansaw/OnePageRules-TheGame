@@ -302,6 +302,8 @@ public partial class SettingsScreen : Control
         rows.AddChild(Row("Button pictures", "Which button pictures the hints and this list show. Auto works it out from the controller plugged in.", style));
         rows.AddChild(Slider("Pointer speed", "How fast the left stick moves the on-screen pointer (the battle, map editor and Asset Lab use the pointer). 1.00x is normal.",
             pad.PointerSpeed, 0.25, 3, v => pad.PointerSpeed = v, "x"));
+        rows.AddChild(Slider("Aim assist", "How strongly the pointer helps you land on things: it slows down over anything you can click and is gently pulled onto it, but never against the stick. 0 = off, 1.00 = full.",
+            pad.AimAssist, 0, 1, v => pad.AimAssist = v, ""));
         rows.AddChild(Slider("Camera stick speed", "How fast the right stick turns and tilts the battle camera, and how fast the pointer pans it at the screen edge. 1.00x is normal.",
             pad.CameraSpeed, 0.25, 3, v => pad.CameraSpeed = v, "x"));
         rows.AddChild(Slider("Stick deadzone", "How far a stick has to move before the game reacts. Raise it if the pointer or camera drifts by itself.",

@@ -741,6 +741,24 @@ public partial class BattleScreen : Control, IOwnBackdrop, OprGodot.Hud.ILooked,
 
     public bool PadOverTarget(Vector2 at) => _table.UnitAt(at) is { } u && Decisions.Current != null && PadTargetList().Any(t => t.ID.Equals(u.ID));
 
+    /// <summary>The controller cursor's aim assist pulls onto the units the open decision can pick: a box round each
+    /// one's middle on screen, sized by how far away it is (Kai, 2026-11-28, decision 2).</summary>
+    public IEnumerable<Rect2> PadTargetRects()
+    {
+        if (Decisions.Current == null) yield break;
+        Vector2 view = GetViewportRect().Size;
+        foreach (IUnit u in PadTargetList())
+        {
+            if (_table.UnitCentre(u) is not { } c || _table.Camera.IsPositionBehind(c)) continue;
+            Vector2 sp = _table.Camera.UnprojectPosition(c);
+            if (!new Rect2(Vector2.Zero, view).HasPoint(sp)) continue;
+            // An inch of table on screen at that distance, with a floor so far units stay easy to land on.
+            float inch = _table.Camera.UnprojectPosition(c + new Vector3(1f, 0, 0)).DistanceTo(sp);
+            float half = Mathf.Clamp(inch * 1.4f, 14f, 60f);
+            yield return new Rect2(sp - new Vector2(half, half), new Vector2(half * 2, half * 2));
+        }
+    }
+
     /// <summary>Settings -> Camera -> "Camera key speed": how fast the keyboard moves and turns the camera. The slider
     /// was saved but nothing in the Godot battle read it.</summary>
     internal static float CameraKeySpeed => Mathf.Clamp(FdgRaylib.Config.UserConfig.Current.View.CameraSpeed, 0.25f, 3f);

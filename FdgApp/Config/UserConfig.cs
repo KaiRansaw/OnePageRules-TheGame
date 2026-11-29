@@ -285,6 +285,10 @@ public sealed class ControllerPreferences
     /// <summary>How fast the on-screen pointer moves with the left stick (0.25 - 3, 1 = normal).</summary>
     public float PointerSpeed { get; set; } = 1f;
 
+    /// <summary>Aim assist for the controller cursor (0 = off, 1 = full): it slows over anything clickable and is gently
+    /// pulled onto it (Kai, 2026-11-28 - Destiny-style).</summary>
+    public float AimAssist { get; set; } = 1f;
+
     /// <summary>How fast the right stick turns and tilts the battle camera (0.25 - 3, 1 = normal).</summary>
     public float CameraSpeed { get; set; } = 1f;
 
