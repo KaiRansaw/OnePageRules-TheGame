@@ -110,6 +110,11 @@ public partial class ArmyCampaignsScreen : Control, IBackGuard, Hud.ILooked
         switch (_view)
         {
             case View.List: return true;
+            // Kai, 2026-11-28 (decision 6): leaving a filled cart asks Buy / Empty the cart / Stay.
+            case View.Recruit when _cart.Ids.Count > 0:
+                Hud.UnsavedDialog.Ask(this, "The recruit cart", save: RecruitProblem() == null ? ConfirmRecruits : null,
+                    discard: () => { _cart.Clear(); _view = View.Camp; Say(""); Rebuild(); }, saveLabel: "Buy them", discardLabel: "Empty the cart");
+                return false;
             case View.Recruit: _view = View.Camp; _cart.Clear(); break;
             case View.Journal: _view = Current != null ? View.Camp : View.List; break;
             case View.Camp when CampOf != null: return true; // back to the map it was opened from

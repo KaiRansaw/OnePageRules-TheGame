@@ -206,11 +206,9 @@ public partial class MapEditorScreen : Control, IBackGuard, IOwnBackdrop, Screen
     public bool AllowBack()
     {
         if (!Draft.Dirty) return true;
-        var dlg = new ConfirmationDialog { Title = "Leave without saving?", DialogText = "This map has changes that aren't saved. Leave and lose them?", OkButtonText = "Leave", CancelButtonText = "Keep editing" };
-        dlg.Confirmed += () => { Draft = MapDraft.New(W, D); dlg.QueueFree(); App.I.Back(); };
-        dlg.Canceled += () => dlg.QueueFree();
-        AddChild(dlg);
-        dlg.PopupCentered();
+        // Kai, 2026-11-28 (decision 6): Save / Discard / Stay. Save that fails (no name yet...) stays, with the reason.
+        Hud.UnsavedDialog.Ask(this, "This map", save: () => { SaveMap(); if (!Draft.Dirty) App.I.Back(); },
+            discard: () => { Draft = MapDraft.New(W, D); App.I.Back(); });
         return false;
     }
 

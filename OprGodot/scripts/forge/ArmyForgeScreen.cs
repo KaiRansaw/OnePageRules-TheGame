@@ -119,7 +119,9 @@ public partial class ArmyForgeScreen : Control, IBackGuard
         if (_view == View.Looks) { _view = View.Main; Rebuild(); return false; }
         if (Campaign != null) return true;
         if (!_s.Dirty || _s.List.Units.Count == 0) return true;
-        Confirm("Leave the Army Forge?", "This list has changes that are not saved. Leave anyway and lose them?", "Leave", () => { _s.NewList(); App.I.Back(); });
+        // Kai, 2026-11-28 (decision 6): Save / Discard / Stay - nothing is lost without asking.
+        Hud.UnsavedDialog.Ask(this, "This army list", save: () => OpenSave(saved: App.I.Back),
+            discard: () => { _s.NewList(); App.I.Back(); });
         return false;
     }
 
@@ -685,7 +687,10 @@ public partial class ArmyForgeScreen : Control, IBackGuard
 
     // ================================================================== save / load / import
 
-    private void OpenSave()
+    private void OpenSave() => OpenSave(null);
+
+    /// <param name="saved">Run once the list is saved (leaving the Forge after "Save" in the unsaved-changes question).</param>
+    private void OpenSave(Action? saved)
     {
         var s = _s!;
         var d = new ConfirmationDialog { Title = "Name your army", OkButtonText = "Save", CancelButtonText = "Cancel" };
@@ -727,9 +732,10 @@ public partial class ArmyForgeScreen : Control, IBackGuard
                 string path = s.Save(name);
                 Status($"Saved {Path.GetFileName(path)} - it's in the {ForgeSession.SystemName(s.System)} lobby's army list.", Palette.Lime);
             }
-            catch (Exception e) { Status("SAVE FAILED - " + e.Message, Palette.WoundsRed); }
+            catch (Exception e) { Status("SAVE FAILED - " + e.Message, Palette.WoundsRed); saved = null; }
             d.QueueFree();
             Rebuild();
+            if (!s.Dirty) saved?.Invoke();
         }
         d.Confirmed += Do;
         box.TextSubmitted += _ => { d.Hide(); Do(); };

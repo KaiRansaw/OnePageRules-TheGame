@@ -77,6 +77,13 @@ public partial class HeroBuilderScreen : Control, IBackGuard, Hud.ILooked
     public bool AllowBack()
     {
         if (_view == View.List || CampaignShop) return true;
+        // Kai, 2026-11-28 (decision 6): leaving a hero with changes asks Save / Discard / Stay (it dropped them silently).
+        if (_view == View.Edit && _e.Dirty)
+        {
+            Hud.UnsavedDialog.Ask(this, string.IsNullOrWhiteSpace(_e.Name) ? "This hero" : _e.Name.Trim(), save: Save,
+                discard: () => { _e.StartNew(); _view = View.List; _e.Reload(); Rebuild(); });
+            return false;
+        }
         _view = View.List;
         _e.Reload();
         Rebuild();

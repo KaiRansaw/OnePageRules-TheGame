@@ -119,6 +119,7 @@ public partial class PadDriver : Node
         _overlay = new PadOverlay();
         layer.AddChild(_overlay);
         GInput.JoyConnectionChanged += OnJoyConnection;
+        GetTree().NodeAdded += n => { if (n is Window w && w != GetTree().Root) _windows.Add(WeakRef(w)!); };
         GetViewport().GuiFocusChanged += OnFocusChanged;
         foreach (int d in GInput.GetConnectedJoypads()) GD.Print($"Controller: {GInput.GetJoyName(d)} (device {d}).");
     }
@@ -140,7 +141,7 @@ public partial class PadDriver : Node
     private void OnFocusChanged(Control c)
     {
         if (!Active || PointerMode || InfoHeld || !c.IsVisibleInTree()) return;
-        HoverAt(c.GetGlobalRect().GetCenter());
+        HoverAt(PadOverlay.RootRect(c).GetCenter());
     }
 
     /// <summary>Where this node last put the system mouse (canvas coordinates) - the last few, as the OS can report
@@ -336,18 +337,18 @@ public partial class PadDriver : Node
                 return true;
             }
             // A on a text box: the on-screen keyboard (lane 3, 2026-11-27) - a pad has no keys to type with.
-            if (b == PadButton.A && GetViewport().GuiGetFocusOwner() is LineEdit box && box.Editable && box.IsVisibleInTree())
+            if (b == PadButton.A && Focused() is LineEdit box && box.Editable && box.IsVisibleInTree())
             {
                 if (pressed) OnScreenKeyboard.For(box);
                 return true;
             }
             // A on something that only shows hover text or takes a click (a unit card rule, an army list row, a report
             // line): click it, as the mouse would.
-            if (b == PadButton.A && GetViewport().GuiGetFocusOwner() is { } tip && tip.HasMeta(PadTip) && tip.IsVisibleInTree())
+            if (b == PadButton.A && Focused() is { } tip && tip.HasMeta(PadTip) && tip.IsVisibleInTree())
             {
                 if (pressed)
                 {
-                    _ptr = tip.GetGlobalRect().GetCenter();
+                    _ptr = PadOverlay.RootRect(tip).GetCenter();
                     _ptrPlaced = true;
                     Warp(_ptr);
                     Mouse(MouseButton.Left, true);
@@ -376,9 +377,9 @@ public partial class PadDriver : Node
 
     private void KeyboardUnderPointer()
     {
-        Control? under = GetViewport().GuiGetHoveredControl();
+        Control? under = Hovered();
         LineEdit? box = under as LineEdit ?? (under as SpinBox)?.GetLineEdit();
-        if (box != null && box.Editable && GetViewport().GuiGetFocusOwner() == box) OnScreenKeyboard.For(box);
+        if (box != null && box.Editable && Focused() == box) OnScreenKeyboard.For(box);
     }
 
     /// <summary>A chord was made while View was held, so letting go of View doesn't open the report.</summary>
@@ -402,7 +403,7 @@ public partial class PadDriver : Node
             case PadDo.Info:
                 InfoHeld = pressed;
                 if (pressed) HoverAt(new Vector2(1, 1));
-                else if (GetViewport().GuiGetFocusOwner() is { } f && f.IsVisibleInTree()) HoverAt(f.GetGlobalRect().GetCenter());
+                else if (Focused() is { } f && f.IsVisibleInTree()) HoverAt(PadOverlay.RootRect(f).GetCenter());
                 break;
             case PadDo.PrevTab: if (pressed) SwitchTab(-1); break;
             case PadDo.NextTab: if (pressed) SwitchTab(+1); break;
@@ -452,7 +453,7 @@ public partial class PadDriver : Node
         _pointerOverride = pointer;
         if (pointer)
         {
-            Vector2? at = GetViewport().GuiGetFocusOwner() is { } f && f.IsVisibleInTree() ? f.GetGlobalRect().GetCenter() : null;
+            Vector2? at = Focused() is { } f && f.IsVisibleInTree() ? PadOverlay.RootRect(f).GetCenter() : null;
             PlacePointer(at);
             GetViewport().GuiReleaseFocus();
             _overlay.Toast("Pointer: left stick moves, A clicks. Left stick click for the menu highlight.");
@@ -470,7 +471,7 @@ public partial class PadDriver : Node
     public override void _Process(double delta)
     {
         Control? top = App.I?.TopScreen;
-        if (!PointerMode && top != null && top == _lastTop && GetViewport().GuiGetFocusOwner() is { } owner && top.IsAncestorOf(owner))
+        if (!PointerMode && top != null && top == _lastTop && Focused() is { } owner && top.IsAncestorOf(owner))
             _lastFocus[top] = WeakRef(owner)!;
         if (!PointerMode && top != null && top == _lastTop) KeepFocusThroughRebuilds();
         if (top != _lastTop)
@@ -550,7 +551,7 @@ public partial class PadDriver : Node
     /// the same name, else the nearest one to where it was - within a moment of it going.</summary>
     private void KeepFocusThroughRebuilds()
     {
-        Control? f = GetViewport().GuiGetFocusOwner();
+        Control? f = Focused();
         if (f != null && IsInstanceValid(f) && f.IsVisibleInTree())
         {
             _heldName = f.Name;
@@ -692,8 +693,8 @@ public partial class PadDriver : Node
                         if (!bar.IsTabDisabled(i) && !bar.IsTabHidden(i))
                         {
                             Rect2 tr = bar.GetTabRect(i);
-                            if (PadOverlay.OnScreen(bar) is { } clip && clip.Intersects(new Rect2(bar.GetGlobalRect().Position + tr.Position, tr.Size)))
-                                Add(new Rect2(bar.GetGlobalRect().Position + tr.Position, tr.Size).Intersection(clip));
+                            var tab = new Rect2(PadOverlay.RootRect(bar).Position + tr.Position, tr.Size);
+                            if (PadOverlay.OnScreen(bar) is { } clip && clip.Intersects(tab)) Add(tab.Intersection(clip));
                         }
                 }
                 else if (c is BaseButton { Disabled: false } or Slider { Editable: true } or LineEdit { Editable: true }
@@ -722,7 +723,7 @@ public partial class PadDriver : Node
     /// the new rows (at the end: it goes to the last row).</summary>
     private void PageJumpNow(int dir)
     {
-        Control? from = PointerMode ? GetViewport().GuiGetHoveredControl() : GetViewport().GuiGetFocusOwner();
+        Control? from = PointerMode ? Hovered() : Focused();
         ScrollContainer? sc = null;
         for (Node? n = from; n != null; n = n.GetParent())
         {
@@ -744,7 +745,7 @@ public partial class PadDriver : Node
         ScrollBar bar = sc.GetVScrollBar();
         double before = sc.ScrollVertical, page = bar.Page > 1 ? bar.Page : sc.Size.Y, content = bar.MaxValue;
         bool atEnd = FdgRaylib.Controller.PageJump.AtEnd(before, page, content, dir);
-        Vector2 keepAt = PointerMode ? _ptr : from is { } f && f.IsVisibleInTree() ? f.GetGlobalRect().GetCenter() : sc.GetGlobalRect().GetCenter();
+        Vector2 keepAt = PointerMode ? _ptr : from is { } f && f.IsVisibleInTree() ? PadOverlay.RootRect(f).GetCenter() : PadOverlay.RootRect(sc).GetCenter();
         sc.ScrollVertical = (int)Math.Round(FdgRaylib.Controller.PageJump.Scroll(before, page, content, dir));
         if (OS.IsDebugBuild() && ScriptedRun.IsRequested) GD.Print($"Pad page {dir}: {sc.Name} {before} -> {sc.ScrollVertical} (page {page}, content {content}, at end {atEnd})");
         Hud.UiSound.Click();
@@ -762,10 +763,10 @@ public partial class PadDriver : Node
             if (rows.Count == 0) return;
             Control land = atEnd
                 ? (dir > 0 ? rows.MaxBy(c => c.GetGlobalRect().Position.Y)! : rows.MinBy(c => c.GetGlobalRect().Position.Y)!)
-                : rows.MinBy(c => c.GetGlobalRect().GetCenter().DistanceSquaredTo(keepAt))!;
+                : rows.MinBy(c => PadOverlay.RootRect(c).GetCenter().DistanceSquaredTo(keepAt))!;
             if (PointerMode)
             {
-                if (atEnd) GlideTo(land.GetGlobalRect().GetCenter());
+                if (atEnd) GlideTo(PadOverlay.RootRect(land).GetCenter());
             }
             else
             {
@@ -814,13 +815,14 @@ public partial class PadDriver : Node
     /// back a page.</summary>
     private void BackOnePage()
     {
-        foreach (Node n in Enumerable.Reverse(GetTree().Root.GetChildren()))
-            if (n is Window { Visible: true } w)
-            {
-                if (w is AcceptDialog dialog) dialog.EmitSignal(AcceptDialog.SignalName.Canceled);
-                w.Hide();
-                return;
-            }
+        foreach (Window w in OpenWindows())
+        {
+            // A tooltip is a window too - not something to close with Back.
+            if (w is not (AcceptDialog or PopupMenu) && !HasFocusable(w)) continue;
+            if (w is AcceptDialog dialog) dialog.EmitSignal(AcceptDialog.SignalName.Canceled);
+            w.Hide();
+            return;
+        }
         if (App.I.TopScreen is { } top && Descendants<ArmyPicker>(top).LastOrDefault(p => p.IsVisibleInTree()) is { } picker)
         {
             picker.Close();
@@ -833,7 +835,7 @@ public partial class PadDriver : Node
     /// list, table or text box with a scroll bar in use.</summary>
     private bool OverScrollable()
     {
-        for (Node? n = GetViewport().GuiGetHoveredControl(); n is Control c; n = n.GetParent())
+        for (Node? n = Hovered(); n is Control c; n = n.GetParent())
         {
             if (c is Battle.BattleScreen) return false; // the table itself
             switch (c)
@@ -904,7 +906,7 @@ public partial class PadDriver : Node
     /// <summary>The pointer is over a view that zooms with the wheel (meta "pad_zoom" on it or a parent).</summary>
     private bool OverZoomSurface()
     {
-        for (Node? n = GetViewport().GuiGetHoveredControl(); n != null; n = n.GetParent())
+        for (Node? n = Hovered(); n != null; n = n.GetParent())
             if (n is Control c && c.HasMeta("pad_zoom")) return true;
         return false;
     }
@@ -916,10 +918,39 @@ public partial class PadDriver : Node
 
     // ================================================================== menu highlight
 
+    /// <summary>What has the keyboard / pad highlight: inside the dialog in front when one is open (each dialog keeps its
+    /// own highlight - the main screen's says nothing about it), else on the screen.</summary>
+    public Control? Focused()
+    {
+        foreach (Window w in OpenWindows())
+            if (w.GuiGetFocusOwner() is { } f) return f;
+        return GetViewport().GuiGetFocusOwner();
+    }
+
+    /// <summary>What the pointer is over: a control in a dialog in front when the pointer is on it, else on the screen.</summary>
+    public Control? Hovered()
+    {
+        foreach (Window w in OpenWindows())
+            if (w.IsEmbedded() && new Rect2(PadOverlay.WindowOffset(w), w.Size).HasPoint(_ptr))
+                return w.GuiGetHoveredControl();
+        return GetViewport().GuiGetHoveredControl();
+    }
+
+    private readonly List<WeakRef> _windows = new();
+
+    /// <summary>The dialogs and popup windows showing now, newest first - wherever in the tree they were added (a
+    /// screen's own "Leave without saving?" dialog is its child, not the root's: the highlight stayed behind it).</summary>
+    public IEnumerable<Window> OpenWindows()
+    {
+        _windows.RemoveAll(r => r.GetRef().AsGodotObject() is not Window w || !IsInstanceValid(w));
+        for (int i = _windows.Count - 1; i >= 0; i--)
+            if (_windows[i].GetRef().AsGodotObject() is Window { Visible: true } w && w.IsInsideTree()) yield return w;
+    }
+
     /// <summary>Nothing is highlighted, or what is can't be seen (its screen or tab closed).</summary>
     private bool NeedsFocus()
     {
-        Control? f = GetViewport().GuiGetFocusOwner();
+        Control? f = Focused();
         if (f == null || !f.IsVisibleInTree()) return true;
         Node? root = ActiveRoot();
         return root != null && !root.IsAncestorOf(f);
@@ -929,8 +960,8 @@ public partial class PadDriver : Node
     /// (the Join popup), else the screen itself.</summary>
     private Node? ActiveRoot()
     {
-        foreach (Node n in Enumerable.Reverse(GetTree().Root.GetChildren()))
-            if (n is Window { Visible: true } w && HasFocusable(w)) return w;
+        foreach (Window w in OpenWindows())
+            if (HasFocusable(w)) return w;
         Control? top = App.I.TopScreen;
         if (top == null) return null;
         float screenArea = ViewSize.X * ViewSize.Y;
@@ -982,7 +1013,7 @@ public partial class PadDriver : Node
         List<Control> content = all.Where(c => c is not TabBar && !c.Name.ToString().Equals("Back", StringComparison.OrdinalIgnoreCase)).ToList();
         if (content.Count > 0 && near == null) all = content;
         Control pick = all.FirstOrDefault(c => c.HasMeta("pad_first"))
-            ?? (near is { } p ? all.MinBy(c => c.GetGlobalRect().GetCenter().DistanceSquaredTo(p))!
+            ?? (near is { } p ? all.MinBy(c => PadOverlay.RootRect(c).GetCenter().DistanceSquaredTo(p))!
                 : all.MinBy(c => (Mathf.Round(c.GetGlobalRect().Position.Y / 40f), c.GetGlobalRect().Position.X))!);
         pick.GrabFocus();
         EnsureVisible(pick);
@@ -1019,15 +1050,15 @@ public partial class PadDriver : Node
         // Up / down in a list or table moves through its rows (Kai, 2026-11-24: the army lists table took the highlight
         // as one block). A picks the row (Godot's own: it activates the selected row). Past the first / last row the
         // highlight leaves the list as usual.
-        if (dir.Y != 0 && GetViewport().GuiGetFocusOwner() is { } owner && StepRow(owner, (int)dir.Y)) return;
+        if (dir.Y != 0 && Focused() is { } owner && StepRow(owner, (int)dir.Y)) return;
         // Left / right on a slider moves the slider (one step of about a twentieth of its range), not the highlight.
-        if (dir.X != 0 && GetViewport().GuiGetFocusOwner() is Godot.Range range && range is HSlider { Editable: true } or SpinBox { Editable: true })
+        if (dir.X != 0 && Focused() is Godot.Range range && range is HSlider { Editable: true } or SpinBox { Editable: true })
         {
             double step = Math.Max(range.Step, (range.MaxValue - range.MinValue) / 20.0);
             range.Value = Math.Clamp(range.Value + step * Math.Sign(dir.X), range.MinValue, range.MaxValue);
             return;
         }
-        if (ActiveRoot() is not { } root || GetViewport().GuiGetFocusOwner() is not { } from) return;
+        if (ActiveRoot() is not { } root || Focused() is not { } from) return;
         Unlock(root);
         Rect2 a = from.GetGlobalRect();
         Vector2 ac = a.GetCenter();
@@ -1173,11 +1204,11 @@ public partial class PadDriver : Node
     /// False when a popup in front has the highlight (LB / RB change its tabs instead).</summary>
     private bool CyclePanel(IPadPanels screen, int dir, bool pressed)
     {
-        foreach (Node n in GetTree().Root.GetChildren())
-            if (n is Window { Visible: true } w && HasFocusable(w)) return false;
+        foreach (Window w in OpenWindows())
+            if (HasFocusable(w)) return false;
         var list = screen.PadPanels.Where(p => IsInstanceValid(p.Panel)).ToList();
         if (list.Count == 0) return false;
-        Control? owner = GetViewport().GuiGetFocusOwner();
+        Control? owner = Focused();
         bool ownerShown = owner != null && owner.IsVisibleInTree();
         int at = ownerShown ? list.FindIndex(p => p.Panel.IsAncestorOf(owner!)) : -1;
         // The highlight is on something that isn't one of the panels (the Esc menu, a decision laid over the table).
@@ -1223,7 +1254,7 @@ public partial class PadDriver : Node
     public Rect2? ActivePanelRect()
     {
         if (PointerMode || !InBattle || App.I.TopScreen is not IPadPanels screen) return null;
-        if (GetViewport().GuiGetFocusOwner() is not { } owner || !owner.IsVisibleInTree()) return null;
+        if (Focused() is not { } owner || !owner.IsVisibleInTree()) return null;
         foreach (var (_, panel) in screen.PadPanels)
             if (IsInstanceValid(panel) && panel.IsVisibleInTree() && panel.IsAncestorOf(owner)) return panel.GetGlobalRect();
         return null;
@@ -1235,7 +1266,7 @@ public partial class PadDriver : Node
     /// <summary>LB / RB: the tab strip the highlight (or pointer) is in, else the screen's main one.</summary>
     private void SwitchTab(int dir)
     {
-        Node? from = PointerMode ? GetViewport().GuiGetHoveredControl() : GetViewport().GuiGetFocusOwner();
+        Node? from = PointerMode ? Hovered() : Focused();
         TabContainer? tabs = null;
         for (Node? n = from; n != null && tabs == null; n = n.GetParent()) tabs = n as TabContainer;
         if (tabs == null && ActiveRoot() is { } root)
@@ -1252,7 +1283,7 @@ public partial class PadDriver : Node
         if (!PointerMode && tabs.GetCurrentTabControl() is { } page)
             GetTree().CreateTimer(0.03).Timeout += () =>
             {
-                Control? f = GetViewport().GuiGetFocusOwner();
+                Control? f = Focused();
                 if (f == null || !f.IsVisibleInTree() || f is TabBar) FocusDefault(within: page);
             };
     }
@@ -1261,7 +1292,7 @@ public partial class PadDriver : Node
     private void ScrollFocused(float dy)
     {
         ScrollContainer? sc = null;
-        for (Node? n = GetViewport().GuiGetFocusOwner(); n != null && sc == null; n = n.GetParent())
+        for (Node? n = Focused(); n != null && sc == null; n = n.GetParent())
             if (n is ScrollContainer s && s.GetVScrollBar().MaxValue > s.Size.Y) sc = s;
         if (sc == null && ActiveRoot() is { } root)
             sc = Descendants<ScrollContainer>(root).Where(s => s.IsVisibleInTree() && s.GetVScrollBar().MaxValue > s.Size.Y).MaxBy(s => s.Size.X * s.Size.Y);
@@ -1287,9 +1318,9 @@ public partial class PadDriver : Node
     public string? FocusedInfo(out Rect2 where)
     {
         where = default;
-        Control? f = GetViewport().GuiGetFocusOwner();
+        Control? f = Focused();
         if (f == null || !f.IsVisibleInTree()) return null;
-        where = f.GetGlobalRect();
+        where = PadOverlay.RootRect(f);
         for (Node? n = f; n is Control c; n = n.GetParent())
         {
             string tip = c.GetTooltip(c.Size / 2);
@@ -1317,7 +1348,7 @@ public partial class PadDriver : Node
         }
         if (hold != false) Send(true);
         if (hold != true) Send(false);
-        GetTree().CreateTimer(0.15).Timeout += () => GD.Print($"Pad test {b}@{device}: focus = {GetViewport().GuiGetFocusOwner()?.Name ?? "none"} at {GetViewport().GuiGetFocusOwner()?.GetGlobalRect().Position.ToString() ?? "-"}, root = {ActiveRoot()?.Name}, held = {_heldName}, pointer mode = {PointerMode}, turn pad = {TurnDevice()?.ToString() ?? "any"} ({TurnName() ?? "-"})");
+        GetTree().CreateTimer(0.15).Timeout += () => GD.Print($"Pad test {b}@{device}: focus = {Focused()?.Name ?? "none"} at {Focused()?.GetGlobalRect().Position.ToString() ?? "-"}, root = {ActiveRoot()?.Name}, held = {_heldName}, pointer mode = {PointerMode}, turn pad = {TurnDevice()?.ToString() ?? "any"} ({TurnName() ?? "-"})");
     }
 
     private static JoyButton ToJoy(PadButton b) => b switch

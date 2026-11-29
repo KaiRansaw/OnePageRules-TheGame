@@ -66,7 +66,22 @@ public sealed class HeroEditor
         Faction = null; Base = null; Class = null;
         Skills.Clear(); _picks.Clear();
         Name = ""; Look = null;
+        _clean = Fingerprint();
     }
+
+    // ---------------------------------------------------------------- unsaved changes
+
+    private string _clean = "";
+
+    /// <summary>Changes since the hero was opened or last saved (Kai, 2026-11-28, decision 6: "B on a screen with unsaved
+    /// changes asks Save / Discard / Stay - nothing is ever lost without asking").</summary>
+    public bool Dirty => Fingerprint() != _clean;
+
+    private string Fingerprint() => string.Join("|", Faction?.Uid, Base?.Id, Class?.Id, Name, Look,
+        string.Join(",", Skills.OrderBy(x => x, StringComparer.Ordinal)),
+        string.Join(",", Locked?.Skills ?? new List<string>()),
+        string.Join(";", _picks.OrderBy(k => k.Key.Item1, StringComparer.Ordinal).ThenBy(k => k.Key.Item2)
+            .Select(k => $"{k.Key.Item1}#{k.Key.Item2}={string.Join(".", k.Value.OrderBy(v => v))}")));
 
     public void StartEdit(int index)
     {
@@ -83,6 +98,7 @@ public sealed class HeroEditor
         if (played || Faction == null || Base == null || Class == null)
         {
             Locked = hero.Clone();
+            _clean = Fingerprint();
             return;
         }
         foreach (string s in hero.Skills) Skills.Add(s);
@@ -97,6 +113,7 @@ public sealed class HeroEditor
                 if (!_picks.TryGetValue(key, out var list)) _picks[key] = list = new List<int>();
                 list.Add(o);
             }
+        _clean = Fingerprint();
     }
 
     // ---------------------------------------------------------------- choices
@@ -263,6 +280,7 @@ public sealed class HeroEditor
             }
             EditingPath = path;
             Reload();
+            _clean = Fingerprint();
             return (path, null);
         }
         catch (Exception ex) { return (null, "Couldn't save: " + ex.Message); }

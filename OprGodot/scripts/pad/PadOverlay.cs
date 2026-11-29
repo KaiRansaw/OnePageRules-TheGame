@@ -60,12 +60,13 @@ public partial class PadOverlay : Control
         // A new highlight is scrolled into view in every list it sits in (Godot's ScrollContainers don't follow focus
         // unless told; the pad's own moves skipped rows below the fold). Only on a change, so the right stick can still
         // scroll a list away from the highlight to read it.
-        Control? focus = menus ? GetViewport().GuiGetFocusOwner() : null;
+        Control? focus = menus ? _pad.Focused() : null;
         if (focus != _lastFocus)
         {
             _lastFocus = focus;
             if (focus != null && focus.IsVisibleInTree()) ScrollIntoView(focus);
         }
+        UpdateWindowMark(menus, focus);
         string? tip = menus && _pad.InfoHeld ? _pad.FocusedInfo(out Rect2 at) : null;
         _info.Visible = tip != null;
         if (tip != null)
@@ -81,6 +82,36 @@ public partial class PadOverlay : Control
     }
 
     private Control? _lastFocus;
+
+    private WindowMark? _mark;
+
+    /// <summary>Dialogs (embedded windows) are drawn above every layer of the main screen, so the highlight and pointer
+    /// drawn here would sit hidden under them (lane 7: the highlight vanished on the unsaved-changes dialog's buttons).
+    /// While a dialog is open, a small mark inside it draws them there instead.</summary>
+    private void UpdateWindowMark(bool menus, Control? focus)
+    {
+        Window? w = PadDriver.Active && Pad.Prefs.Enabled ? _pad.OpenWindows().FirstOrDefault(x => x.IsEmbedded() && x is not PopupMenu && (x is AcceptDialog || x.Exclusive || x.GetChildCount() > 1)) : null;
+        if (w == null)
+        {
+            if (_mark != null && IsInstanceValid(_mark)) _mark.QueueFree();
+            _mark = null;
+            return;
+        }
+        if (_mark == null || !IsInstanceValid(_mark) || _mark.GetParent() != w)
+        {
+            if (_mark != null && IsInstanceValid(_mark)) _mark.QueueFree();
+            _mark = new WindowMark();
+            w.AddChild(_mark, false, InternalMode.Back);
+        }
+        Vector2 off = WindowOffset(_mark);
+        _mark.Highlight = menus && focus != null && w.IsAncestorOf(focus) && focus is not (Tree or ItemList) && OnScreen(focus) is { } r
+            ? new Rect2(r.Position - off, r.Size) : null;
+        _mark.Pointer = _pad.PointerMode && new Rect2(off, w.Size).HasPoint(_pad.Pointer) ? _pad.Pointer - off : null;
+        _mark.QueueRedraw();
+    }
+
+    /// <summary>True when the highlight / pointer is drawn inside a dialog this frame (not on the main screen).</summary>
+    private bool InWindow(bool pointer) => _mark != null && IsInstanceValid(_mark) && (pointer ? _mark.Pointer != null : _mark.Highlight != null);
 
     /// <summary>Scrolls every list round <paramref name="c"/> so it shows (innermost list first).</summary>
     public static void ScrollIntoView(Control c)
@@ -107,15 +138,35 @@ public partial class PadOverlay : Control
         Rect2 view = c.GetViewportRect();
         if (!view.Intersects(r)) return null;
         r = r.Intersection(view);
-        return r.Size.X < 2 || r.Size.Y < 2 ? null : r;
+        if (r.Size.X < 2 || r.Size.Y < 2) return null;
+        // In a dialog (an embedded window) the rect so far is the window's own; the highlight and pointer live on the
+        // main screen, so move it to where the window sits (lane 7: the highlight floated off a dialog's buttons).
+        return new Rect2(r.Position + WindowOffset(c), r.Size);
+    }
+
+    /// <summary>Where the dialog (embedded window) a control is in sits on the main screen - zero on the screen itself.</summary>
+    public static Vector2 WindowOffset(Node c)
+    {
+        Vector2 off = Vector2.Zero;
+        for (Viewport? vp = c.GetViewport(); vp is Window w && w.IsEmbedded(); vp = w.GetParent()?.GetViewport())
+            off += w.Position;
+        return off;
+    }
+
+    /// <summary>A control's rect on the main screen (its own rect moved out of any dialog it is in).</summary>
+    public static Rect2 RootRect(Control c)
+    {
+        Rect2 r = c.GetGlobalRect();
+        return new Rect2(r.Position + WindowOffset(c), r.Size);
     }
 
     public override void _Draw()
     {
         if (!PadDriver.Active || !Pad.Prefs.Enabled) return;
-        if (_pad.PointerMode) DrawPointer(_pad.Pointer);
+        if (_pad.PointerMode) { if (!InWindow(true)) DrawPointer(_pad.Pointer); }
+        else if (InWindow(false)) { }
         // A list or table shows the highlight on its picked row - no glow round the whole box (Kai, 2026-11-24).
-        else if (GetViewport().GuiGetFocusOwner() is { } f && f.IsVisibleInTree() && f is not (Tree or ItemList))
+        else if (_pad.Focused() is { } f && f.IsVisibleInTree() && f is not (Tree or ItemList))
         {
             // Kai, 2026-11-25: in a battle the panel the highlight is in glows, so LB / RB show where you are.
             if (_pad.ActivePanelRect() is { } panel)
@@ -140,6 +191,15 @@ public partial class PadOverlay : Control
 
     /// <summary>The controller cursor (Kai, 2026-11-24, from his Destiny picture): a soft, pale blue-grey disc with a
     /// lighter rim, see-through enough to read what's under it, with a faint shadow so it shows on light backgrounds.</summary>
+    public static void DrawPointer(CanvasItem ci, Vector2 p)
+    {
+        const float r = 13f;
+        ci.DrawCircle(p + new Vector2(1, 2), r + 2, new Color(0, 0, 0, 0.22f));
+        ci.DrawCircle(p, r, new Color(0.72f, 0.80f, 0.84f, 0.62f));
+        ci.DrawCircle(p, r * 0.55f, new Color(0.86f, 0.92f, 0.95f, 0.35f));
+        ci.DrawArc(p, r, 0, Mathf.Tau, 48, new Color(0.93f, 0.97f, 1f, 0.95f), 2f, true);
+    }
+
     private void DrawPointer(Vector2 p)
     {
         const float r = 13f;
@@ -212,7 +272,7 @@ public partial class PadOverlay : Control
         var strip = new Rect2(x - 12, y - 14, width + 12, 29);
         // Never cover what the player is on: the strip steps aside while the highlight or pointer is under it.
         Rect2? on = _pad.PointerMode ? new Rect2(_pad.Pointer - new Vector2(16, 16), new Vector2(32, 32))
-            : GetViewport().GuiGetFocusOwner() is { } fo ? OnScreen(fo) : null;
+            : _pad.Focused() is { } fo ? OnScreen(fo) : null;
         if (on is { } o && o.Intersects(strip)) return;
         DrawRect(strip, new Color(0, 0, 0, 0.6f));
         foreach (var (buttons, text) in hints)
@@ -314,4 +374,35 @@ public partial class PadGlyphView : Control
     public PadButton Button { get; set; }
     public PadGlyphView() { CustomMinimumSize = new Vector2(30, 30); MouseFilter = MouseFilterEnum.Ignore; }
     public override void _Draw() => PadGlyph.Draw(this, Size / 2, Math.Min(Size.X, Size.Y) / 2 - 1, Button, GetThemeDefaultFont());
+}
+
+/// <summary>The highlight / pointer drawn inside an open dialog (see <see cref="PadOverlay"/>).</summary>
+public partial class WindowMark : Control
+{
+    public Rect2? Highlight { get; set; }
+    public Vector2? Pointer { get; set; }
+
+    public WindowMark()
+    {
+        Name = "PadMark";
+        MouseFilter = MouseFilterEnum.Ignore;
+        TopLevel = true;
+        ZIndex = 4000;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (GetParent() is Window w) Size = w.Size;
+    }
+
+    public override void _Draw()
+    {
+        if (Highlight is { } h)
+        {
+            Rect2 r = h.Grow(3);
+            DrawRect(r, HudKit.Lime with { A = 0.10f });
+            DrawRect(r, HudKit.Lime, false, 2.5f);
+        }
+        if (Pointer is { } p) PadOverlay.DrawPointer(this, p);
+    }
 }

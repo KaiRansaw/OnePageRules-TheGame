@@ -16,7 +16,7 @@ namespace OprGodot.Lab;
 /// middle-drag to pan, wheel to zoom. Q / E turn the picked model (Shift: 5 degrees), [ / ] size it, PageUp /
 /// PageDown raise it, Delete removes it, Ctrl+D copies it. Ctrl+S saves the piece.</para>
 /// </summary>
-public partial class TerrainWorkshopScreen : Control
+public partial class TerrainWorkshopScreen : Control, IBackGuard
 {
     private const float Ground = 30; // the patch of table around the footprint, inches
 
@@ -276,14 +276,21 @@ public partial class TerrainWorkshopScreen : Control
     private void Confirmed(Action go, Action? cancelled = null)
     {
         if (!_dirty) { go(); return; }
-        var dlg = new ConfirmationDialog { Title = "Unsaved piece", DialogText = $"\"{_piece.Name}\" has changes that aren't saved. Leave them?", OkButtonText = "Leave them" };
-        dlg.Confirmed += () => { _dirty = false; go(); dlg.QueueFree(); };
-        dlg.Canceled += () => { cancelled?.Invoke(); dlg.QueueFree(); };
-        AddChild(dlg);
-        dlg.PopupCentered();
+        // Kai, 2026-11-28 (decision 6): Save / Discard / Stay.
+        var dlg = Hud.UnsavedDialog.Ask(this, $"\"{_piece.Name}\"", save: () => { Save(); if (!_dirty) go(); else cancelled?.Invoke(); },
+            discard: () => { _dirty = false; go(); });
+        dlg.Canceled += () => cancelled?.Invoke();
     }
 
-    private void Leave() => Confirmed(App.I.Back);
+    /// <summary>Esc / Back / the controller: asks first when the piece has unsaved changes (it used to leave without asking).</summary>
+    public bool AllowBack()
+    {
+        if (!_dirty) return true;
+        Confirmed(App.I.Back);
+        return false;
+    }
+
+    private void Leave() { if (AllowBack()) App.I.Back(); }
 
     private void Touch() { if (!_syncing) _dirty = true; }
 

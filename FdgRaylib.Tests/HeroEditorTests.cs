@@ -21,6 +21,32 @@ public class HeroEditorTests
         return e;
     }
 
+    // Kai, 2026-11-28 (decision 6): leaving the Hero Builder with changes asks Save / Discard / Stay - it needs to know.
+    [Test]
+    public void Dirty_IsFalseForAFreshHero_TrueOnceSomethingIsPicked()
+    {
+        var e = new HeroEditor(EGameSystem.GFStarQuest);
+        e.StartNew();
+        Assert.That(e.Dirty, Is.False, "a blank new hero has nothing to lose");
+        Assert.That(BuildKrrek().Dirty, Is.True);
+    }
+
+    [Test]
+    public void Dirty_FollowsNameSkillAndUpgradeChanges_AndClearsWhenPutBack()
+    {
+        var e = BuildKrrek();
+        // Pretend it was just saved: the editor's own baseline is what StartNew / StartEdit / Save take.
+        typeof(HeroEditor).GetField("_clean", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .SetValue(e, typeof(HeroEditor).GetMethod("Fingerprint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(e, null));
+        Assert.That(e.Dirty, Is.False);
+        e.Name = "Krrek II";
+        Assert.That(e.Dirty, Is.True, "renamed");
+        e.Name = "Krrek";
+        Assert.That(e.Dirty, Is.False, "put back");
+        Assert.That(e.ToggleSkill("Rage"), Is.True);
+        Assert.That(e.Dirty, Is.True, "a skill picked");
+    }
+
     [Test]
     public void Berserker_StatsAndMissingLine()
     {
